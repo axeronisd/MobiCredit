@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Eye, 
@@ -212,6 +212,16 @@ export default function App() {
   const [clientStatusTab, setClientStatusTab] = useState<'all' | 'active' | 'closed'>('all');
   const [selectedTenantFilter, setSelectedTenantFilter] = useState<string>('all');
   const [selectedClient, setSelectedClient] = useState<ClientInstallment | null>(null);
+  const listScrollPos = useRef(0);
+
+  const closeClientCard = () => {
+    setSelectedClient(null);
+    if (window.innerWidth < 1024) {
+      setTimeout(() => {
+        window.scrollTo({ top: listScrollPos.current, behavior: 'instant' });
+      }, 0);
+    }
+  };
 
   // Edit Existing Client states
   const [editingClient, setEditingClient] = useState<ClientInstallment | null>(null);
@@ -548,7 +558,7 @@ export default function App() {
       try {
         await deleteDoc(doc(db, 'clients', clientId));
         if (selectedClient?.id === clientId) {
-          setSelectedClient(null);
+          closeClientCard();
         }
       } catch (e) {
         handleFirestoreError(e, OperationType.DELETE, `clients/${clientId}`);
@@ -1588,10 +1598,14 @@ export default function App() {
                         <div
                           key={client.id}
                           onClick={() => {
+                            listScrollPos.current = window.scrollY;
                             setSelectedClient(client);
                             setPaymentSuccess(null);
                             setPaymentError(null);
                             setPayAmount('');
+                            if (window.innerWidth < 1024) {
+                              window.scrollTo({ top: 0, behavior: 'instant' });
+                            }
                           }}
                           className={`p-4 rounded-xl border text-left cursor-pointer transition-all duration-150 relative overflow-hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
                             isSelected 
@@ -1701,7 +1715,7 @@ export default function App() {
                     {/* Back to list button on MOBILE layout only */}
                     <div className="block lg:hidden border-b border-stone-100 pb-3">
                       <button
-                        onClick={() => setSelectedClient(null)}
+                        onClick={closeClientCard}
                         className="py-1.5 px-3 bg-stone-50 hover:bg-stone-100 border border-stone-200 text-stone-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                         id="btn_back_to_list"
                       >
@@ -1751,7 +1765,7 @@ export default function App() {
                           </button>
                         </div>
                         <button 
-                          onClick={() => setSelectedClient(null)}
+                          onClick={closeClientCard}
                           className="p-1 px-1.5 bg-stone-50 hover:bg-stone-100 text-stone-500 rounded-md text-xs font-semibold cursor-pointer hidden lg:block border border-stone-200/50"
                         >
                           Свернуть
