@@ -1,11 +1,11 @@
 import type { ClientInstallment } from './types';
 
 const DAY = 24 * 60 * 60 * 1000;
-const parseDot = (s: string) => {
+export const parseDot = (s: string) => {
   const [d, m, y] = s.split('.').map(Number);
   return new Date(y, m - 1, d);
 };
-const fmt = (d: Date) => d.toLocaleDateString('ru-RU');
+export const fmt = (d: Date) => d.toLocaleDateString('ru-RU');
 
 export interface ContractStatus {
   total: number; // сумма договора, считается как в приложении: цена + наценка
@@ -88,6 +88,20 @@ export function scheduleReport(clients: ClientInstallment[], shopName: (tenantId
       ]);
     });
   }
+  return toCsv([head, ...rows]);
+}
+
+// Every accepted payment with date, time and who took it; cancelled ones stay with their mark.
+export function paymentsReport(clients: ClientInstallment[], shopName: (tenantId?: string) => string) {
+  const head = ['Дата', 'Время', 'Магазин', 'Фамилия', 'Имя', 'ИНН / паспорт', 'Телефоны', 'IMEI', 'Сумма, сом', 'Остаток после, сом', 'Принял', 'Статус', 'Отменён', 'Отменил'];
+  const time = (iso: string) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const all = clients.flatMap((c) => (c.paymentLog ?? []).map((e) => ({ c, e })));
+  all.sort((a, b) => a.e.at.localeCompare(b.e.at));
+  const rows: Cell[][] = all.map(({ c, e }) => [
+    fmt(new Date(e.at)), time(e.at), shopName(c.tenantId), c.lastName, c.firstName, asText(c.inn), asText(c.phone), asText(c.imei),
+    e.amount, e.remainingAfter, e.by, e.cancelledAt ? 'Отменён' : 'Принят',
+    e.cancelledAt ? `${fmt(new Date(e.cancelledAt))} ${time(e.cancelledAt)}` : '', e.cancelledBy ?? '',
+  ]);
   return toCsv([head, ...rows]);
 }
 

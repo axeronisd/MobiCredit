@@ -28,10 +28,17 @@ import {
   Edit,
   CalendarDays,
   Download,
-  HelpCircle
+  HelpCircle,
+  Printer,
+  Undo2,
+  History,
+  BellRing,
+  ArrowDownUp
 } from 'lucide-react';
 import { ClientInstallment, Payment, UserAccount } from './types';
-import { contractsReport, scheduleReport, contractStatus, downloadCsv } from './report';
+import { contractsReport, scheduleReport, paymentsReport, contractStatus, downloadCsv, parseDot } from './report';
+import { applyPayment, undoPayment, lastUndoable, dueWithin, acceptedThisMonth, sortClients, SORT_LABEL, SortMode, reminderText, waNumber } from './contract';
+import { printSchedule } from './print';
 import { collection, doc, setDoc, deleteDoc, onSnapshot, query, where, getDoc, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
 import { db, auth, handleFirestoreError, OperationType, createLogin, loginToEmail, authPassword } from './firebase';
@@ -55,7 +62,9 @@ const ROLE_LABEL: Record<UserAccount['role'], string> = {
   admin: 'Администратор',
   manager: 'Магазин',
   viewer: 'Сотрудник (просмотр)',
+  cashier: 'Кассир',
 };
+const isStaffRole = (r: UserAccount['role']) => r === 'viewer' || r === 'cashier';
 
 const loginErrorText = (e: any) =>
   e?.code === 'auth/network-request-failed' ? 'Нет связи с сервером. Проверьте интернет.' :
@@ -108,6 +117,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const isAuthenticated = !!currentUser;
   const canEdit = currentUser?.role === 'admin' || currentUser?.role === 'manager';
+  const canPay = canEdit || currentUser?.role === 'cashier'; // cashier: accepts payments, nothing else
 
   const [login, setLogin] = useState(() => {
     return localStorage.getItem('installments-saved-login') || '';
@@ -198,11 +208,14 @@ export default function App() {
     };
   }, [currentUser]);
 
-  const shopLogin = (tenantId?: string) => users.find((u) => u.role !== 'viewer' && tenantOf(u) === tenantId)?.login;
+  const shopLogin = (tenantId?: string) => users.find((u) => !isStaffRole(u.role) && tenantOf(u) === tenantId)?.login;
+  // One entry per shop, even when a shop got a second login after a forgotten password
+  const shops = users.filter((u) => u.role === 'manager' && shopLogin(tenantOf(u)) === u.login);
 
   // General dashboard controls
   const [searchTerm, setSearchTerm] = useState('');
-  const [clientStatusTab, setClientStatusTab] = useState<'all' | 'active' | 'closed'>('all');
+  const [clientStatusTab, setClientStatusTab] = useState<'all' | 'active' | 'overdue' | 'today' | 'week' | 'closed'>('all');
+  const [sortMode, setSortMode] = useState<SortMode>(() => (localStorage.getItem('mc-sort') as SortMode) in SORT_LABEL ? localStorage.getItem('mc-sort') as SortMode : 'debt');
   const [selectedTenantFilter, setSelectedTenantFilter] = useState<string>('all');
   const [selectedClient, setSelectedClient] = useState<ClientInstallment | null>(null);
   const listScrollPos = useRef(0);
@@ -432,6 +445,7 @@ export default function App() {
     await signOut(auth);
     setAdminPanelSuccess(null);
     setAdminPanelError(null);
+    setClientStatusTab('all');
     setLogin(localStorage.getItem('installments-saved-login') || '');
     setPassword('');
     setSelectedClient(null);
@@ -487,9 +501,9 @@ export default function App() {
     }
 
     const isAdmin = currentUser.role === 'admin';
-    const role: UserAccount['role'] = isAdmin ? newAdminRole : 'viewer';
+    const role: UserAccount['role'] = isAdmin ? newAdminRole : newAdminRole === 'cashier' ? 'cashier' : 'viewer';
     const staffTenant = isAdmin ? newStaffTenant : currentUser.tenantId;
-    if (role === 'viewer' && !staffTenant) {
+    if (isStaffRole(role) && !staffTenant) {
       setAdminPanelError('Выберите магазин, к которому относится сотрудник');
       return;
     }
@@ -500,16 +514,20 @@ export default function App() {
         id: uid,
         login: rawLogin,
         role,
-        tenantId: role === 'viewer' ? staffTenant : uid,
+        // staff and an extra login of an existing shop join that shop; a new shop or admin gets its own
+        tenantId: (role !== 'admin' && staffTenant) || uid,
         createdAt: new Date().toLocaleDateString('ru-RU')
       };
       await setDoc(doc(db, 'users', uid), newUser);
-      setAdminPanelSuccess(`Логин "${rawLogin}" создан: ${ROLE_LABEL[role]}.`);
+      setAdminPanelSuccess(role === 'manager' && staffTenant
+        ? `Логин "${rawLogin}" создан для магазина ${shopLogin(staffTenant)}. Старый логин этого магазина можно удалить.`
+        : `Логин "${rawLogin}" создан: ${ROLE_LABEL[role]}.`);
 
       // Reset inputs
       setNewAdminLogin('');
       setNewAdminPassword('');
       setNewAdminRole('manager');
+      setNewStaffTenant('');
     } catch (error: any) {
       console.error('Create login failed', error);
       setAdminPanelError(
@@ -810,30 +828,7 @@ export default function App() {
       return;
     }
 
-    // Process deduction
-    const remainingAfterPay = Math.max(0, selectedClient.totalRemaining - amount);
-    
-    // Dynamically reduce portions of payments in the schedule
-    let pointsToDeduct = amount;
-    const updatedSchedule = selectedClient.payments.map((p) => {
-      if (p.status === 'pending' && pointsToDeduct > 0) {
-        if (p.amount <= pointsToDeduct) {
-          pointsToDeduct -= p.amount;
-          return { ...p, status: 'paid' as const };
-        } else {
-          const fractionLeft = p.amount - pointsToDeduct;
-          pointsToDeduct = 0;
-          return { ...p, amount: Math.round(fractionLeft) };
-        }
-      }
-      return p;
-    });
-
-    const updatedClient: ClientInstallment = {
-      ...selectedClient,
-      totalRemaining: remainingAfterPay,
-      payments: updatedSchedule
-    };
+    const updatedClient = applyPayment(selectedClient, amount, currentUser?.login || '', new Date());
 
     try {
       await setDoc(doc(db, 'clients', selectedClient.id), updatedClient);
@@ -843,6 +838,26 @@ export default function App() {
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `clients/${selectedClient.id}`);
       setPaymentError('Ошибка при сохранении платежа в Базу Данных');
+    }
+  };
+
+  const handleUndoPayment = async (entryId: string) => {
+    if (!selectedClient) return;
+    const entry = selectedClient.paymentLog?.find((e) => e.id === entryId);
+    if (!entry || !confirm(`Отменить платёж ${entry.amount.toLocaleString()} сом? Остаток и график вернутся как были до него.`)) return;
+    const updated = undoPayment(selectedClient, entryId, currentUser?.login || '', new Date());
+    if (!updated) {
+      setPaymentError('Этот платёж уже нельзя отменить: после него договор менялся.');
+      return;
+    }
+    try {
+      await setDoc(doc(db, 'clients', updated.id), updated);
+      setSelectedClient(updated);
+      setPaymentError(null);
+      setPaymentSuccess(`Платёж ${entry.amount.toLocaleString()} сом отменён`);
+    } catch (error) {
+      console.error('Undo payment failed', error);
+      setPaymentError('Не удалось отменить платёж. Проверьте интернет и попробуйте ещё раз.');
     }
   };
 
@@ -903,10 +918,14 @@ export default function App() {
     });
   }, [clients, currentUser, selectedTenantFilter, dateFilterType, customStartDate, customEndDate]);
 
-  const downloadReport = (kind: 'contracts' | 'debtors' | 'schedule') => {
+  const downloadReport = (kind: 'contracts' | 'debtors' | 'schedule' | 'payments') => {
     const today = new Date();
     const stamp = today.toISOString().slice(0, 10);
     const shopName = (tenantId?: string) => shopLogin(tenantId) || '';
+    if (kind === 'payments') {
+      downloadCsv(`MobiCredit-принятые-платежи-${stamp}.csv`, paymentsReport(tenantFilteredClients, shopName));
+      return;
+    }
     if (kind === 'schedule') {
       downloadCsv(`MobiCredit-график-платежей-${stamp}.csv`, scheduleReport(tenantFilteredClients, shopName, today));
       return;
@@ -919,15 +938,40 @@ export default function App() {
 
   // 2. Search query filter applied on the isolated/active tenant dataset
   const filteredClients = useMemo(() => {
-    return tenantFilteredClients.filter((c) => {
-      // Filter by status tab (active / closed)
+    const today = new Date();
+    const list = tenantFilteredClients.filter((c) => {
       if (clientStatusTab === 'active' && c.totalRemaining === 0) return false;
       if (clientStatusTab === 'closed' && c.totalRemaining > 0) return false;
+      if (clientStatusTab === 'overdue' && contractStatus(c, today).overdueCount === 0) return false;
+      if (clientStatusTab === 'today' && dueWithin(c, today, 1).count === 0) return false;
+      if (clientStatusTab === 'week' && dueWithin(c, today, 7).count === 0) return false;
 
       const combined = `${c.firstName} ${c.lastName} ${c.phoneModel} ${c.imei} ${c.inn} ${c.phone || ''}`.toLowerCase();
       return combined.includes(searchTerm.toLowerCase());
     });
-  }, [tenantFilteredClients, searchTerm, clientStatusTab]);
+    return sortClients(list, sortMode, today, getClientCreatedAt);
+  }, [tenantFilteredClients, searchTerm, clientStatusTab, sortMode]);
+
+  // Today's picture for the shop: who is late, who pays today and this week, what came in this month
+  const todaySummary = useMemo(() => {
+    const today = new Date();
+    const pick = (f: (c: ClientInstallment) => { count: number; sum: number }) => {
+      const hits = tenantFilteredClients.map(f).filter((x) => x.count > 0);
+      return { people: hits.length, sum: hits.reduce((s, x) => s + x.sum, 0) };
+    };
+    return {
+      overdue: pick((c) => { const s = contractStatus(c, today); return { count: s.overdueCount, sum: s.overdueSum }; }),
+      today: pick((c) => dueWithin(c, today, 1)),
+      week: pick((c) => dueWithin(c, today, 7)),
+      month: acceptedThisMonth(tenantFilteredClients, today),
+    };
+  }, [tenantFilteredClients]);
+
+  const showTab = (tab: typeof clientStatusTab) => {
+    setClientStatusTab(tab);
+    setSelectedClient(null);
+    document.getElementById('clients_list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   // 3. Compute detailed profit metrics / margins (total margins, earned margin, scheduled expected margin)
   const marginMetrics = useMemo(() => {
@@ -981,9 +1025,9 @@ export default function App() {
                 {currentUser.login}
               </span>
               <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded uppercase tracking-wider ${
-                currentUser.role === 'admin' ? 'bg-amber-100 text-amber-800' : currentUser.role === 'viewer' ? 'bg-sky-100 text-sky-800' : 'bg-stone-200 text-stone-700'
+                currentUser.role === 'admin' ? 'bg-amber-100 text-amber-800' : currentUser.role === 'viewer' ? 'bg-sky-100 text-sky-800' : currentUser.role === 'cashier' ? 'bg-violet-100 text-violet-800' : 'bg-stone-200 text-stone-700'
               }`}>
-                {currentUser.role === 'admin' ? 'Админ' : currentUser.role === 'viewer' ? 'Только просмотр' : 'Менеджер'}
+                {currentUser.role === 'admin' ? 'Админ' : currentUser.role === 'viewer' ? 'Только просмотр' : currentUser.role === 'cashier' ? 'Кассир' : 'Менеджер'}
               </span>
             </div>
           )}
@@ -1008,8 +1052,8 @@ export default function App() {
                 <span>Реестр</span>
               </button>
 
-              {/* Logins management: admin (all) and shop (its read-only staff) */}
-              {canEdit && (
+              {/* Logins: admin (all), shop (its staff); staff see only their own password */}
+              {(
                 <button
                   onClick={() => {
                     setActiveTab('users');
@@ -1023,7 +1067,7 @@ export default function App() {
                   id="tab_access_control"
                 >
                   <Users className="w-3.5 h-3.5" />
-                  <span>{currentUser?.role === 'admin' ? 'Управление заходами (Админка)' : 'Сотрудники'}</span>
+                  <span>{currentUser?.role === 'admin' ? 'Управление заходами (Админка)' : canEdit ? 'Сотрудники' : 'Мой пароль'}</span>
                 </button>
               )}
             </div>
@@ -1165,7 +1209,7 @@ export default function App() {
               </motion.div>
             </div>
           </div>
-        ) : activeTab === 'users' && canEdit ? (
+        ) : activeTab === 'users' ? (
           /* ADMIN USER ACCOUNTS MANAGEMENT WORKSPACE */
           <div className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 flex flex-col gap-5">
             {/* Header */}
@@ -1177,12 +1221,14 @@ export default function App() {
                   </div>
                   <div>
                     <h1 className="text-lg sm:text-xl font-bold text-stone-900 tracking-tight">
-                      {currentUser?.role === 'admin' ? 'Панель управления арендаторами (Тенанты)' : 'Сотрудники магазина'}
+                      {currentUser?.role === 'admin' ? 'Панель управления арендаторами (Тенанты)' : canEdit ? 'Сотрудники магазина' : 'Мой пароль'}
                     </h1>
                     <p className="text-xs text-stone-500 leading-relaxed mt-0.5">
                       {currentUser?.role === 'admin'
                         ? 'Создание кабинетов магазинов, администраторов и сотрудников только для просмотра.'
-                        : 'Сотрудник видит все договоры магазина, но ничего не может изменить.'}
+                        : canEdit
+                          ? 'Сотрудник видит все договоры магазина. «Только просмотр» ничего не меняет, «Кассир» ещё принимает платежи.'
+                          : 'Здесь можно сменить пароль для входа.'}
                     </p>
                   </div>
                 </div>
@@ -1222,6 +1268,7 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Form creation account */}
               <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-stone-200/50 shadow-[0_2px_12px_rgba(0,0,0,0.01)] space-y-4">
+                {canEdit && <>
                 <div className="pb-3 border-b border-stone-100 flex items-center gap-2">
                   <UserPlus className="w-4 h-4 text-stone-555" />
                   <h2 className="text-sm font-bold text-stone-800 uppercase tracking-tight">{currentUser?.role === 'admin' ? 'Новый кабинет арендатора (Тенант)' : 'Новый сотрудник'}</h2>
@@ -1255,9 +1302,26 @@ export default function App() {
                     />
                   </div>
  
+                  {currentUser?.role !== 'admin' && (
+                    <div>
+                      <label className="block text-[10px] font-bold text-stone-500 uppercase tracking-wider mb-1 font-sans">Что может сотрудник</label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button type="button" onClick={() => setNewAdminRole('viewer')} id="btn_staff_viewer"
+                          className={`py-2 px-3 rounded-lg border text-xs font-bold transition-all cursor-pointer ${newAdminRole !== 'cashier' ? 'bg-sky-700 border-sky-700 text-sky-50 shadow-sm' : 'bg-stone-50 hover:bg-stone-100 border-stone-200 text-stone-600'}`}>
+                          Только просмотр
+                        </button>
+                        <button type="button" onClick={() => setNewAdminRole('cashier')} id="btn_staff_cashier"
+                          className={`py-2 px-3 rounded-lg border text-xs font-bold transition-all cursor-pointer ${newAdminRole === 'cashier' ? 'bg-violet-700 border-violet-700 text-violet-50 shadow-sm' : 'bg-stone-50 hover:bg-stone-100 border-stone-200 text-stone-600'}`}>
+                          Кассир
+                        </button>
+                      </div>
+                      <p className="text-[9px] text-stone-400 mt-1">Кассир видит договоры и принимает платежи, но не оформляет, не меняет и не удаляет договоры.</p>
+                    </div>
+                  )}
+
                   {currentUser?.role === 'admin' && <div>
                     <label className="block text-[10px] font-bold text-stone-500 uppercase tracking-wider mb-1 font-sans">Тип кабинета в системе</label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <button
                         type="button"
                         onClick={() => setNewAdminRole('manager')}
@@ -1294,22 +1358,39 @@ export default function App() {
                       >
                         Сотрудник (просмотр)
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setNewAdminRole('cashier')}
+                        className={`py-2 px-3 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                          newAdminRole === 'cashier'
+                            ? 'bg-violet-700 border-violet-700 text-violet-50 shadow-sm'
+                            : 'bg-stone-50 hover:bg-stone-100 border-stone-200 text-stone-600'
+                        }`}
+                        id="btn_role_cashier"
+                      >
+                        Кассир
+                      </button>
                     </div>
-                    {newAdminRole === 'viewer' && (
+                    {newAdminRole !== 'admin' && (
                       <select
                         value={newStaffTenant}
                         onChange={(e) => setNewStaffTenant(e.target.value)}
                         className="mt-2 w-full px-3 py-2 border border-stone-200 rounded-lg text-xs bg-white focus:outline-none focus:border-stone-900"
                         id="select_staff_shop"
                       >
-                        <option value="">Выберите магазин сотрудника</option>
-                        {users.filter(u => u.role !== 'viewer').map(u => (
-                          <option key={u.id} value={tenantOf(u)}>{u.login}</option>
+                        <option value="">{newAdminRole === 'manager' ? 'Новый магазин' : 'Выберите магазин сотрудника'}</option>
+                        {shops.map(u => (
+                          <option key={u.id} value={tenantOf(u)}>{newAdminRole === 'manager' ? `Новый логин для магазина ${u.login}` : u.login}</option>
                         ))}
                       </select>
                     )}
+                    {newAdminRole === 'manager' && newStaffTenant && (
+                      <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200/60 rounded-lg p-2 mt-1.5">
+                        Так магазин, забывший пароль, снова входит со своими договорами. Дайте ему новый логин и пароль, а старый логин удалите в списке справа.
+                      </p>
+                    )}
                     <p className="text-[9px] text-stone-400 mt-1.5 italic leading-relaxed">
-                      * Тенанты (Магазины) ведут полностью независимый, изолированный учет клиентов рассрочки. Они не видят чужие данные и не имеют доступа в эту панель настроек. Сотрудник видит договоры своего магазина и ничего не может изменить.
+                      * Тенанты (Магазины) ведут полностью независимый, изолированный учет клиентов рассрочки. Они не видят чужие данные. Сотрудник видит договоры своего магазина и ничего не меняет; кассир ещё принимает платежи.
                     </p>
                   </div>}
  
@@ -1332,11 +1413,12 @@ export default function App() {
                     id="btn_admin_add_user_submit"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
-                    <span>{currentUser?.role === 'admin' ? 'Создать кабинет тенанта' : 'Создать сотрудника (только просмотр)'}</span>
+                    <span>{currentUser?.role === 'admin' ? 'Создать логин' : newAdminRole === 'cashier' ? 'Создать кассира' : 'Создать сотрудника (только просмотр)'}</span>
                   </button>
                 </form>
+                </>}
 
-                <form onSubmit={handleChangeOwnPassword} className="pt-4 border-t border-stone-100 space-y-2.5" id="form_own_password">
+                <form onSubmit={handleChangeOwnPassword} className={`space-y-2.5 ${canEdit ? 'pt-4 border-t border-stone-100' : ''}`} id="form_own_password">
                   <h3 className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">Сменить мой пароль ({currentUser?.login})</h3>
                   <input
                     type="password"
@@ -1365,7 +1447,7 @@ export default function App() {
               </div>
  
               {/* Accounts List */}
-              <div className="lg:col-span-7 bg-white p-5 rounded-2xl border border-stone-200/50 shadow-[0_2px_12px_rgba(0,0,0,0.01)] space-y-4">
+              {canEdit && <div className="lg:col-span-7 bg-white p-5 rounded-2xl border border-stone-200/50 shadow-[0_2px_12px_rgba(0,0,0,0.01)] space-y-4">
                 <div className="pb-3 border-b border-stone-100 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Users className="w-4 h-4 text-stone-500" />
@@ -1398,7 +1480,7 @@ export default function App() {
                               <span className="text-[8px] font-extrabold bg-amber-500 text-white px-1.5 py-0.5 rounded uppercase tracking-wider">Это Вы</span>
                             )}
                             <span className={`text-[8.5px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wider ${
-                              acc.role === 'admin' ? 'bg-amber-100 text-amber-850 border border-amber-200/50' : acc.role === 'viewer' ? 'bg-sky-100 text-sky-800' : 'bg-stone-205 text-stone-705'
+                              acc.role === 'admin' ? 'bg-amber-100 text-amber-850 border border-amber-200/50' : acc.role === 'viewer' ? 'bg-sky-100 text-sky-800' : acc.role === 'cashier' ? 'bg-violet-100 text-violet-800' : 'bg-stone-205 text-stone-705'
                             }`}>
                               {ROLE_LABEL[acc.role]}
                             </span>
@@ -1407,7 +1489,7 @@ export default function App() {
                             )}
                           </div>
 
-                          {acc.role === 'viewer' && (
+                          {(isStaffRole(acc.role) || (acc.role === 'manager' && shopLogin(tenantOf(acc)) !== acc.login)) && (
                             <div className="flex items-center gap-1.5 font-mono text-[11px] text-stone-500">
                               <KeyRound className="w-3.5 h-3.5 text-stone-400 shrink-0" />
                               <span>Магазин: {shopLogin(acc.tenantId) || '?'}</span>
@@ -1421,7 +1503,7 @@ export default function App() {
                             <span className="text-[10px] font-mono text-stone-500">{acc.createdAt || 'Мгновенно'}</span>
                           </div>
 
-                          {!isSuperadmin && !isSelf && (currentUser?.role === 'admin' || acc.role === 'viewer') && (
+                          {!isSuperadmin && !isSelf && (currentUser?.role === 'admin' || isStaffRole(acc.role)) && (
                             <button
                               onClick={() => handleDeleteUserAccount(acc.id)}
                               className="p-1.5 bg-white hover:bg-red-50 text-stone-400 hover:text-red-650 border border-stone-200 hover:border-red-150 rounded-lg transition-colors cursor-pointer"
@@ -1435,7 +1517,7 @@ export default function App() {
                     );
                   })}
                 </div>
-              </div>
+              </div>}
             </div>
           </div>
         ) : (
@@ -1571,6 +1653,30 @@ export default function App() {
                 )}
               </div>
 
+              {/* Today: who is late, who pays today and this week, what came in this month */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1 border-t border-stone-100" id="today_summary">
+                <button type="button" onClick={() => showTab('overdue')} className="text-left bg-red-50 hover:bg-red-100/70 p-3 rounded-xl border border-red-100 cursor-pointer transition-colors" id="tile_overdue">
+                  <span className="text-[10px] text-red-700 font-bold uppercase tracking-wider block">Просрочка</span>
+                  <p className="text-base sm:text-lg font-mono font-bold text-red-800 mt-0.5">{todaySummary.overdue.people} чел.</p>
+                  <span className="text-[10px] text-red-700/80 font-semibold">{todaySummary.overdue.sum.toLocaleString()} сом</span>
+                </button>
+                <button type="button" onClick={() => showTab('today')} className="text-left bg-amber-50 hover:bg-amber-100/70 p-3 rounded-xl border border-amber-100 cursor-pointer transition-colors" id="tile_today">
+                  <span className="text-[10px] text-amber-800 font-bold uppercase tracking-wider block">Платят сегодня</span>
+                  <p className="text-base sm:text-lg font-mono font-bold text-amber-900 mt-0.5">{todaySummary.today.people} чел.</p>
+                  <span className="text-[10px] text-amber-800/80 font-semibold">{todaySummary.today.sum.toLocaleString()} сом</span>
+                </button>
+                <button type="button" onClick={() => showTab('week')} className="text-left bg-stone-50 hover:bg-stone-100 p-3 rounded-xl border border-stone-200/70 cursor-pointer transition-colors" id="tile_week">
+                  <span className="text-[10px] text-stone-500 font-bold uppercase tracking-wider block">За 7 дней платят</span>
+                  <p className="text-base sm:text-lg font-mono font-bold text-stone-900 mt-0.5">{todaySummary.week.people} чел.</p>
+                  <span className="text-[10px] text-stone-500 font-semibold">{todaySummary.week.sum.toLocaleString()} сом</span>
+                </button>
+                <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-100 text-left" id="tile_month">
+                  <span className="text-[10px] text-emerald-700 font-bold uppercase tracking-wider block">Принято в этом месяце</span>
+                  <p className="text-base sm:text-lg font-mono font-bold text-emerald-800 mt-0.5 truncate">{todaySummary.month.toLocaleString()} сом</p>
+                  <span className="text-[10px] text-emerald-700/80 font-semibold">по истории платежей</span>
+                </div>
+              </div>
+
               {/* Portfolio Summary Widgets (Highly Requested UX Improvement) */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1 border-t border-stone-100">
                 <div className="bg-stone-50/60 p-3 rounded-xl border border-stone-150/40 text-left">
@@ -1638,6 +1744,9 @@ export default function App() {
                   <button type="button" onClick={() => downloadReport('schedule')} className="px-3 py-1.5 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg font-bold text-stone-700 cursor-pointer" id="btn_report_schedule">
                     График платежей
                   </button>
+                  <button type="button" onClick={() => downloadReport('payments')} className="px-3 py-1.5 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg font-bold text-stone-700 cursor-pointer" id="btn_report_payments">
+                    Принятые платежи
+                  </button>
                 </div>
                 <span className="text-[10px] text-stone-400">Учитывает выбранный период{currentUser?.role === 'admin' ? ' и магазин' : ''}</span>
               </div>
@@ -1664,7 +1773,7 @@ export default function App() {
                   >
                     Все кабинеты ({clients.length})
                   </button>
-                  {users.filter(u => u.role === 'manager').map(u => {
+                  {shops.map(u => {
                     const count = clients.filter(c => c.tenantId === tenantOf(u)).length;
                     return (
                       <button
@@ -1708,56 +1817,75 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
               
               {/* Clients Sidebar List. Omit/Hide on mobile if detailed view is open */}
-              <div className={`lg:col-span-6 space-y-2.5 ${selectedClient ? 'hidden lg:block' : 'block'}`}>
+              <div className={`lg:col-span-6 space-y-2.5 scroll-mt-24 ${selectedClient ? 'hidden lg:block' : 'block'}`} id="clients_list">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
                   <span className="text-[10px] font-bold text-stone-400 uppercase tracking-widest">
                     Договоры ({filteredClients.length})
                   </span>
                   
-                  {/* Status selection tabs */}
-                  <div className="bg-stone-200/80 p-0.5 rounded-lg flex items-center text-[10px] font-bold font-sans self-start sm:self-auto shadow-xxs">
+                  {/* Status tabs and the order of the list */}
+                  <div className="flex flex-col gap-1.5 sm:items-end">
+                  <div className="bg-stone-200/80 p-0.5 rounded-lg flex flex-wrap items-center text-[10px] font-bold font-sans self-start sm:self-auto shadow-xxs">
                     <button
                       type="button"
-                      onClick={() => {
-                        setClientStatusTab('all');
-                        setSelectedClient(null);
-                      }}
-                      className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                        clientStatusTab === 'all'
-                          ? 'bg-stone-900 text-stone-50 shadow-xxs'
-                          : 'text-stone-600 hover:text-stone-900'
-                      }`}
+                      onClick={() => { setClientStatusTab('all'); setSelectedClient(null); }}
+                      className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${clientStatusTab === 'all' ? 'bg-stone-900 text-stone-50 shadow-xxs' : 'text-stone-600 hover:text-stone-900'}`}
+                      id="tab_all"
                     >
                       Все ({tenantFilteredClients.length})
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setClientStatusTab('active');
-                        setSelectedClient(null);
-                      }}
-                      className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                        clientStatusTab === 'active'
-                          ? 'bg-amber-500 text-amber-950 shadow-xxs'
-                          : 'text-stone-600 hover:text-stone-900'
-                      }`}
+                      onClick={() => { setClientStatusTab('overdue'); setSelectedClient(null); }}
+                      className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${clientStatusTab === 'overdue' ? 'bg-red-600 text-white shadow-xxs' : 'text-stone-600 hover:text-stone-900'}`}
+                      id="tab_overdue"
+                    >
+                      Просрочка ({todaySummary.overdue.people})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setClientStatusTab('today'); setSelectedClient(null); }}
+                      className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${clientStatusTab === 'today' ? 'bg-amber-500 text-amber-950 shadow-xxs' : 'text-stone-600 hover:text-stone-900'}`}
+                      id="tab_today"
+                    >
+                      Сегодня ({todaySummary.today.people})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setClientStatusTab('week'); setSelectedClient(null); }}
+                      className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${clientStatusTab === 'week' ? 'bg-stone-700 text-white shadow-xxs' : 'text-stone-600 hover:text-stone-900'}`}
+                      id="tab_week"
+                    >
+                      7 дней ({todaySummary.week.people})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setClientStatusTab('active'); setSelectedClient(null); }}
+                      className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${clientStatusTab === 'active' ? 'bg-amber-500 text-amber-950 shadow-xxs' : 'text-stone-600 hover:text-stone-900'}`}
+                      id="tab_active"
                     >
                       Активные ({tenantFilteredClients.filter(c => c.totalRemaining > 0).length})
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setClientStatusTab('closed');
-                        setSelectedClient(null);
-                      }}
-                      className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                        clientStatusTab === 'closed'
-                          ? 'bg-emerald-600 text-emerald-50 shadow-xxs'
-                          : 'text-stone-600 hover:text-stone-900'
-                      }`}
+                      onClick={() => { setClientStatusTab('closed'); setSelectedClient(null); }}
+                      className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${clientStatusTab === 'closed' ? 'bg-emerald-600 text-emerald-50 shadow-xxs' : 'text-stone-600 hover:text-stone-900'}`}
+                      id="tab_closed"
                     >
                       Закрытые ({tenantFilteredClients.filter(c => c.totalRemaining === 0).length})
                     </button>
+                  </div>
+                  <label className="flex items-center gap-1.5 text-[10px] font-bold text-stone-500 self-start sm:self-auto">
+                    <ArrowDownUp className="w-3.5 h-3.5" />
+                    <select
+                      value={sortMode}
+                      onChange={(e) => { const m = e.target.value as SortMode; setSortMode(m); localStorage.setItem('mc-sort', m); }}
+                      className="bg-white border border-stone-200 rounded-md px-1.5 py-1 text-[11px] font-bold text-stone-700 cursor-pointer focus:outline-none focus:border-stone-900"
+                      id="select_sort"
+                    >
+                      {(Object.keys(SORT_LABEL) as SortMode[]).map((m) => <option key={m} value={m}>{SORT_LABEL[m]}</option>)}
+                    </select>
+                  </label>
                   </div>
                 </div>
 
@@ -1770,6 +1898,7 @@ export default function App() {
                   ) : (
                     filteredClients.map((client) => {
                       const isSelected = selectedClient?.id === client.id;
+                      const st = contractStatus(client, new Date());
                       return (
                         <div
                           key={client.id}
@@ -1801,11 +1930,15 @@ export default function App() {
                                 }`}>
                                   Закрыт
                                 </span>
+                              ) : st.overdueCount > 0 ? (
+                                <span className="text-[9.5px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wider bg-red-600 text-white">
+                                  Просрочка {st.daysOverdue} дн. · {st.overdueSum.toLocaleString()} сом
+                                </span>
                               ) : (
                                 <span className={`text-[9.5px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wider ${
                                   isSelected ? 'bg-stone-850 text-stone-300 border border-stone-700/60' : 'bg-amber-100 text-amber-800'
                                 }`}>
-                                  Активен
+                                  {dueWithin(client, new Date(), 1).count > 0 ? 'Платит сегодня' : 'Активен'}
                                 </span>
                               )}
                               {currentUser?.role === 'admin' && (
@@ -1926,7 +2059,17 @@ export default function App() {
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-2">
-                        {canEdit && <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => { if (!printSchedule(selectedClient, shopLogin(selectedClient.tenantId) || '')) alert('Браузер не дал открыть окно печати. Разрешите всплывающие окна для этого сайта.'); }}
+                            className="p-1 px-1.5 bg-stone-50 hover:bg-stone-100 border border-stone-200 text-stone-600 rounded-md text-[10px] font-bold uppercase tracking-wider cursor-pointer inline-flex items-center gap-1"
+                            title="Печать графика для подписи"
+                            id="btn_print_schedule"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Печать</span>
+                          </button>
+                          {canEdit && <>
                           <button
                             onClick={() => openEditClientModal(selectedClient)}
                             className="p-1 px-1.5 bg-sky-50 hover:bg-sky-100 border border-sky-100 text-sky-600 rounded-md text-[10px] font-bold uppercase tracking-wider cursor-pointer"
@@ -1939,7 +2082,8 @@ export default function App() {
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        </div>}
+                          </>}
+                        </div>
                         <button 
                           onClick={closeClientCard}
                           className="p-1 px-1.5 bg-stone-50 hover:bg-stone-100 text-stone-500 rounded-md text-xs font-semibold cursor-pointer hidden lg:block border border-stone-200/50"
@@ -1978,6 +2122,22 @@ export default function App() {
                       </div>
                     </div>
 
+                    {(() => {
+                      const st = contractStatus(selectedClient, new Date());
+                      if (st.overdueCount > 0) return (
+                        <div className="bg-red-50 border border-red-200 text-red-800 rounded-xl p-3 text-xs font-semibold flex items-center gap-2" id="card_overdue">
+                          <BellRing className="w-4 h-4 shrink-0" />
+                          <span>Просрочка {st.overdueSum.toLocaleString()} сом, {st.daysOverdue} дн. (платёж был до {st.firstOverdue?.toLocaleDateString('ru-RU')})</span>
+                        </div>
+                      );
+                      if (st.next) return (
+                        <div className="bg-stone-50 border border-stone-200 text-stone-700 rounded-xl p-3 text-xs font-semibold" id="card_next">
+                          Следующий платёж: {st.next.amount.toLocaleString()} сом до {st.next.date}
+                        </div>
+                      );
+                      return null;
+                    })()}
+
                     {/* Identifiers - Single Combined Line */}
                     <div className="bg-stone-50 rounded-xl p-3 border border-stone-200/50 text-xs space-y-3">
                       <div className="flex justify-between items-center">
@@ -1996,8 +2156,9 @@ export default function App() {
                             {selectedClient.phone.split(',').map((phoneStr, idx) => {
                               const trimmed = phoneStr.trim();
                               if (!trimmed) return null;
-                              const digits = trimmed.replace(/\D/g, '');
+                              const digits = waNumber(trimmed);
                               const hasDigits = digits.length > 0;
+                              const reminder = reminderText(selectedClient, new Date());
                               return (
                                 <div key={idx} className="bg-white border border-stone-200 rounded-xl p-2.5 space-y-2 flex flex-col justify-between shadow-[0_1px_2px_rgba(0,0,0,0.01)] hover:border-stone-300 transition-all">
                                   <div className="flex items-center gap-1.5">
@@ -2023,6 +2184,18 @@ export default function App() {
                                       </a>
                                     )}
                                   </div>
+                                  {hasDigits && reminder && (
+                                    <a
+                                      href={`https://wa.me/${digits}?text=${encodeURIComponent(reminder)}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="py-2 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-lg flex items-center justify-center gap-1.5 transition-all"
+                                      id={`btn_remind_${idx}`}
+                                    >
+                                      <BellRing className="w-3.5 h-3.5" />
+                                      <span>Напомнить о платеже</span>
+                                    </a>
+                                  )}
                                 </div>
                               );
                             })}
@@ -2033,7 +2206,7 @@ export default function App() {
 
                     {/* Payment deduction action panel */}
                     {selectedClient.totalRemaining > 0 ? (
-                      canEdit && <div className="bg-[#FAF9FB] border border-stone-200 rounded-2xl p-4 space-y-3.5">
+                      canPay && <div className="bg-[#FAF9FB] border border-stone-200 rounded-2xl p-4 space-y-3.5">
                         <div className="space-y-0.5">
                           <h3 className="text-xs sm:text-sm font-bold text-stone-950">Погашение рассрочки</h3>
                           <p className="text-[11px] text-stone-450">Сумма спишется из остатка долга и пересчитает платежи</p>
@@ -2118,6 +2291,7 @@ export default function App() {
                       <div className="border border-stone-200/60 rounded-xl divide-y divide-stone-150 overflow-hidden bg-white shadow-xs">
                         {selectedClient.payments.map((p, index) => {
                           const isPastPaid = p.status === 'paid' || selectedClient.totalRemaining === 0;
+                          const isLate = !isPastPaid && parseDot(p.date) < new Date(new Date().toDateString());
                           return (
                             <div 
                               key={p.id} 
@@ -2138,9 +2312,9 @@ export default function App() {
                                 <span className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
                                   isPastPaid 
                                     ? 'bg-stone-100 text-stone-400' 
-                                    : 'bg-stone-900 text-stone-50'
+                                    : isLate ? 'bg-red-600 text-white' : 'bg-stone-900 text-stone-50'
                                 }`}>
-                                  {isPastPaid ? 'Оплачено' : 'Ожидает'}
+                                  {isPastPaid ? 'Оплачено' : isLate ? 'Просрочен' : 'Ожидает'}
                                 </span>
                               </div>
                             </div>
@@ -2148,6 +2322,49 @@ export default function App() {
                         })}
                       </div>
                     </div>
+
+                    {(selectedClient.paymentLog?.length ?? 0) > 0 && (() => {
+                      const undoable = lastUndoable(selectedClient);
+                      const when = (iso: string) => new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+                      return (
+                        <div className="space-y-2" id="payment_history">
+                          <h3 className="text-[10px] font-bold text-stone-400 uppercase tracking-wider flex items-center gap-1.5">
+                            <History className="w-3.5 h-3.5" />
+                            История платежей
+                          </h3>
+                          <div className="border border-stone-200/60 rounded-xl divide-y divide-stone-150 overflow-hidden bg-white">
+                            {[...(selectedClient.paymentLog ?? [])].reverse().map((e) => (
+                              <div key={e.id} className="p-3 px-3.5 flex justify-between items-center gap-2 text-xs">
+                                <div className="min-w-0">
+                                  <span className="font-mono text-stone-700 block">{when(e.at)}</span>
+                                  <span className="text-[10px] text-stone-450 block">
+                                    Принял: {e.by}{e.cancelledAt ? ` · отменил ${e.cancelledBy} ${when(e.cancelledAt)}` : ''}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className={`font-mono font-bold ${e.cancelledAt ? 'line-through text-stone-300' : 'text-emerald-700'}`}>
+                                    +{e.amount.toLocaleString()}&nbsp;с.
+                                  </span>
+                                  {e.cancelledAt ? (
+                                    <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-stone-100 text-stone-500">Отменён</span>
+                                  ) : canPay && undoable?.id === e.id ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUndoPayment(e.id)}
+                                      className="text-[10px] font-bold px-2 py-1 rounded-lg border border-stone-200 bg-white hover:bg-red-50 hover:text-red-700 text-stone-600 inline-flex items-center gap-1 cursor-pointer"
+                                      id="btn_undo_payment"
+                                    >
+                                      <Undo2 className="w-3 h-3" />
+                                      Отменить
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                   </motion.div>
                 ) : (

@@ -19,12 +19,26 @@ export interface ClientInstallment {
   totalRemaining: number;
   payments: Payment[];
   createdAt?: string; // ISO timestamp
+  paymentLog?: PaymentLogEntry[]; // принятые платежи, по порядку; отменённые остаются с отметкой
+}
+
+// Один принятый платёж. before хранит состояние до платежа, чтобы отмена вернула всё точно как было.
+export interface PaymentLogEntry {
+  id: string;
+  at: string; // ISO, когда принят
+  amount: number;
+  by: string; // логин, кто принял
+  remainingAfter: number;
+  scheduleAfter: string; // отпечаток графика после платежа: отмена возможна, только пока договор не менялся
+  before: { totalRemaining: number; payments: Payment[] };
+  cancelledAt?: string;
+  cancelledBy?: string;
 }
 
 export interface UserAccount {
   id: string; // uid в Firebase Auth (у старых, ещё не перенесённых записей: usr-...)
   login: string;
-  role: 'admin' | 'manager' | 'viewer'; // viewer: сотрудник магазина, только просмотр
+  role: 'admin' | 'manager' | 'viewer' | 'cashier'; // viewer: только просмотр; cashier: ещё и принимает платежи
   tenantId?: string; // кабинет (магазин), к которому относится пользователь; нет только у старых записей
   passwordHash?: string; // только у старых записей (открытый пароль), удаляется при переносе
   createdAt: string;
