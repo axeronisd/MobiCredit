@@ -27,7 +27,8 @@ import {
   UserCheck,
   Edit,
   CalendarDays,
-  Download
+  Download,
+  HelpCircle
 } from 'lucide-react';
 import { ClientInstallment, Payment, UserAccount } from './types';
 import { contractsReport, scheduleReport, contractStatus, downloadCsv } from './report';
@@ -1027,6 +1028,17 @@ export default function App() {
               )}
             </div>
 
+            <a
+              href="/help.html"
+              title="Инструкция"
+              aria-label="Инструкция"
+              className="text-xs font-bold px-3 py-2 bg-stone-50 hover:bg-stone-100 text-stone-600 border border-stone-200/75 rounded-lg inline-flex items-center gap-1.5 transition-all"
+              id="link_help"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Инструкция</span>
+            </a>
+
             <button
               onClick={handleLogout}
               className="text-xs font-bold px-3 py-2 bg-stone-50 hover:bg-red-50/50 hover:text-red-750 hover:border-red-150 text-stone-600 border border-stone-200/75 rounded-lg inline-flex items-center gap-1.5 transition-all cursor-pointer"
@@ -1138,6 +1150,14 @@ export default function App() {
                     <UserCheck className="w-3.5 h-3.5" />
                     <span>Демо-кабинет (qwerty / qwerty)</span>
                   </button>
+                  <a
+                    href="/help.html"
+                    className="w-full py-2.5 text-stone-600 hover:text-stone-900 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all"
+                    id="link_help_login"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5" />
+                    <span>Как пользоваться MobiCredit</span>
+                  </a>
                 </div>
 
 
