@@ -15,14 +15,6 @@ service cloud.firestore {
       return val is int || val is float;
     }
 
-    function isValidUserAccount(data) {
-      return data.id is string
-        && data.login is string
-        && data.passwordHash is string
-        && (data.role == 'admin' || data.role == 'manager')
-        && data.createdAt is string;
-    }
-
     function isValidClientInstallment(data) {
       return data.id is string
         && data.tenantId is string
@@ -37,19 +29,55 @@ service cloud.firestore {
         && data.payments is list;
     }
 
-    // Users Collection Paths:
-    match /users/{userId} {
-      allow read: if true;
-      allow create, update: if isValidId(userId) && isValidUserAccount(request.resource.data);
-      allow delete: if true;
+    // Who is asking: a signed-in Firebase Auth user with a profile users/{uid}.
+    // No profile (deleted user) = no access at all.
+    function hasProfile() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
-    // Clients Collection Paths:
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return hasProfile() && me().role == 'admin';
+    }
+
+    // Shop owner (manager) or admin may change data of the shop; staff (viewer) may only read.
+    function canWriteTenant(tenantId) {
+      return isAdmin() || (hasProfile() && me().role == 'manager' && me().tenantId == tenantId);
+    }
+
+    function isValidProfile(uid, data) {
+      return data.id == uid
+        && data.login is string && data.login.size() > 0 && data.login.size() <= 64
+        && data.role in ['admin', 'manager', 'viewer']
+        && data.tenantId is string && data.tenantId.size() > 0 && data.tenantId.size() <= 128
+        && data.createdAt is string;
+    }
+
+    // Users (logins): admin manages everyone, a shop manages only its read-only staff.
+    match /users/{userId} {
+      allow read: if hasProfile()
+        && (userId == request.auth.uid || isAdmin() || resource.data.tenantId == me().tenantId);
+      allow create: if isValidId(userId) && isValidProfile(userId, request.resource.data)
+        && (isAdmin()
+          || (request.resource.data.role == 'viewer' && canWriteTenant(request.resource.data.tenantId)));
+      allow update: if false;
+      allow delete: if hasProfile() && userId != request.auth.uid
+        && (isAdmin() || (resource.data.role == 'viewer' && canWriteTenant(resource.data.tenantId)));
+    }
+
+    // Contracts: visible to everyone of the same shop (and admin), changeable only by shop owner and admin.
     match /clients/{clientId} {
-      allow read: if true;
-      allow create: if isValidId(clientId) && isValidClientInstallment(request.resource.data);
-      allow update: if isValidId(clientId) && isValidClientInstallment(request.resource.data);
-      allow delete: if true;
+      allow read: if isAdmin() || (hasProfile() && resource.data.tenantId == me().tenantId);
+      allow create: if isValidId(clientId) && isValidClientInstallment(request.resource.data)
+        && canWriteTenant(request.resource.data.tenantId);
+      allow update: if isValidId(clientId) && isValidClientInstallment(request.resource.data)
+        && canWriteTenant(resource.data.tenantId)
+        && request.resource.data.tenantId == resource.data.tenantId;
+      allow delete: if canWriteTenant(resource.data.tenantId);
     }
   }
 }

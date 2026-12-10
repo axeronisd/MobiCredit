@@ -26,32 +26,34 @@ import {
   Lock,
   UserCheck,
   Edit,
-  CalendarDays
+  CalendarDays,
+  Download
 } from 'lucide-react';
 import { ClientInstallment, Payment, UserAccount } from './types';
-import { collection, doc, setDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { contractsReport, scheduleReport, contractStatus, downloadCsv } from './report';
+import { collection, doc, setDoc, deleteDoc, onSnapshot, query, where, getDoc, getDocs } from 'firebase/firestore';
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
+import { db, auth, handleFirestoreError, OperationType, createLogin, loginToEmail, authPassword } from './firebase';
 
-// Mock Initial Kyrgyz clients data (amounts in SOM - KGS) - set to empty for production as requested
-const INITIAL_CLIENTS: ClientInstallment[] = [];
+// Old versions kept every password and every contract in the browser; wipe those copies.
+['installments-users-v1', 'installments-saved-password', 'clients-database-v2', 'isLoggedIn', 'installments-current-user']
+  .forEach((k) => localStorage.removeItem(k));
 
-// Initial Kyrgyz accounts for managers & admins
-const INITIAL_ACCOUNTS: UserAccount[] = [
-  {
-    id: 'usr-admin',
-    login: 'admin',
-    passwordHash: 'admin123',
-    role: 'admin',
-    createdAt: '27.05.2026'
-  },
-  {
-    id: 'usr-manager1',
-    login: 'mamatov',
-    passwordHash: 'mamatov123',
-    role: 'manager',
-    createdAt: '27.05.2026'
-  }
-];
+// Shop (cabinet) a user belongs to; old not-yet-moved records used their own id as the shop id.
+const tenantOf = (u: UserAccount) => u.tenantId || u.id;
+const isLegacy = (u: UserAccount) => !u.tenantId;
+
+const ROLE_LABEL: Record<UserAccount['role'], string> = {
+  admin: 'Администратор',
+  manager: 'Магазин',
+  viewer: 'Сотрудник (просмотр)',
+};
+
+const loginErrorText = (e: any) =>
+  e?.code === 'auth/network-request-failed' ? 'Нет связи с сервером. Проверьте интернет.' :
+  e?.code === 'auth/too-many-requests' ? 'Слишком много попыток. Подождите пару минут.' :
+  e?.code === 'auth/operation-not-allowed' ? 'Вход по паролю не включён в Firebase (Authentication → Sign-in method → Email/Password).' :
+  'Неверный логин или пароль. Попробуйте снова.';
 
 const toInputDate = (dotDate: string): string => {
   if (!dotDate) return '';
@@ -91,41 +93,18 @@ const getClientCreatedAt = (client: ClientInstallment): Date => {
 };
 
 export default function App() {
-  // User accounts database from localStorage with Firestore integration
-  const [users, setUsers] = useState<UserAccount[]>(() => {
-    const saved = localStorage.getItem('installments-users-v1');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        return INITIAL_ACCOUNTS;
-      }
-    }
-    return INITIAL_ACCOUNTS;
-  });
+  const [users, setUsers] = useState<UserAccount[]>([]);
 
-  // Authentication states
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    return localStorage.getItem('isLoggedIn') === 'true';
-  });
-  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => {
-    const saved = localStorage.getItem('installments-current-user');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        return null;
-      }
-    }
-    return null;
-  });
+  // Authentication: Firebase Auth keeps the session, the profile users/{uid} gives role and shop
+  const [authReady, setAuthReady] = useState(false);
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const isAuthenticated = !!currentUser;
+  const canEdit = currentUser?.role === 'admin' || currentUser?.role === 'manager';
 
   const [login, setLogin] = useState(() => {
     return localStorage.getItem('installments-saved-login') || '';
   });
-  const [password, setPassword] = useState(() => {
-    return localStorage.getItem('installments-saved-password') || '';
-  });
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -136,76 +115,71 @@ export default function App() {
   // New User Account Admin fields state
   const [newAdminLogin, setNewAdminLogin] = useState('');
   const [newAdminPassword, setNewAdminPassword] = useState('');
-  const [newAdminRole, setNewAdminRole] = useState<'admin' | 'manager'>('manager');
+  const [newAdminRole, setNewAdminRole] = useState<UserAccount['role']>('manager');
+  const [newStaffTenant, setNewStaffTenant] = useState('');
   const [adminPanelSuccess, setAdminPanelSuccess] = useState<string | null>(null);
   const [adminPanelError, setAdminPanelError] = useState<string | null>(null);
+  const [migrating, setMigrating] = useState(false);
+  const [oldOwnPassword, setOldOwnPassword] = useState('');
+  const [newOwnPassword, setNewOwnPassword] = useState('');
 
   // Installments state
-  const [clients, setClients] = useState<ClientInstallment[]>(() => {
-    const saved = localStorage.getItem('clients-database-v2');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        return INITIAL_CLIENTS;
-      }
+  const [clients, setClients] = useState<ClientInstallment[]>([]);
+
+  useEffect(() => onAuthStateChanged(auth, async (user) => {
+    if (!user) {
+      setCurrentUser(null);
+      setAuthReady(true);
+      return;
     }
-    return INITIAL_CLIENTS;
-  });
+    let profile: UserAccount | null = null;
+    try {
+      const snap = await getDoc(doc(db, 'users', user.uid));
+      if (snap.exists()) profile = snap.data() as UserAccount;
+    } catch (e) {
+      console.error('Profile read failed', e);
+    }
+    if (profile?.tenantId) {
+      setCurrentUser(profile);
+    } else {
+      setLoginError('Доступ для этого логина отключён. Обратитесь к администратору.');
+      await signOut(auth);
+    }
+    setAuthReady(true);
+  }), []);
 
-  const [dbLoading, setDbLoading] = useState(true);
-
-  // Sync users and clients with Firestore
+  // Sync users and clients with Firestore: admin sees everything, others only their shop (rules enforce the same)
   useEffect(() => {
-    const unsubscribeUsers = onSnapshot(collection(db, 'users'), (snapshot) => {
-      const usersList: UserAccount[] = [];
-      snapshot.forEach((doc) => {
-        usersList.push(doc.data() as UserAccount);
-      });
-      if (usersList.length === 0) {
-        // Bootstrap
-        INITIAL_ACCOUNTS.forEach(async (usr) => {
-          try {
-            await setDoc(doc(db, 'users', usr.id), usr);
-          } catch (e) {
-            console.error('Error bootstrapping user', e);
-          }
-        });
-        setUsers(INITIAL_ACCOUNTS);
-      } else {
-        setUsers(usersList);
-        localStorage.setItem('installments-users-v1', JSON.stringify(usersList));
-      }
+    if (!currentUser) {
+      setUsers([]);
+      setClients([]);
+      return;
+    }
+    const scoped = (name: string) => currentUser.role === 'admin'
+      ? collection(db, name)
+      : query(collection(db, name), where('tenantId', '==', currentUser.tenantId));
+
+    const unsubscribeUsers = onSnapshot(scoped('users'), (snapshot) => {
+      setUsers(snapshot.docs.map((d) => d.data() as UserAccount));
     }, (error) => {
-      handleFirestoreError(error, OperationType.GET, 'users');
+      handleFirestoreError(error, OperationType.LIST, 'users');
     });
 
-    const unsubscribeClients = onSnapshot(collection(db, 'clients'), (snapshot) => {
-      const clientsList: ClientInstallment[] = [];
-      snapshot.forEach((snapshotDoc) => {
-        const cl = snapshotDoc.data() as ClientInstallment;
-        if (cl.id === 'cl-1' || cl.id === 'cl-2' || cl.id === 'cl-3') {
-          // Permanently purge initial mock records from Firestore database
-          deleteDoc(doc(db, 'clients', cl.id)).catch(err => {
-            console.error('Error purger mock client document:', err);
-          });
-        } else {
-          clientsList.push(cl);
-        }
-      });
+    const unsubscribeClients = onSnapshot(scoped('clients'), (snapshot) => {
+      const clientsList = snapshot.docs.map((d) => d.data() as ClientInstallment);
       clientsList.sort((a, b) => b.id.localeCompare(a.id));
       setClients(clientsList);
-      localStorage.setItem('clients-database-v2', JSON.stringify(clientsList));
-      setDbLoading(false);
     }, (error) => {
-      handleFirestoreError(error, OperationType.GET, 'clients');
+      handleFirestoreError(error, OperationType.LIST, 'clients');
     });
 
     return () => {
       unsubscribeUsers();
       unsubscribeClients();
     };
-  }, []);
+  }, [currentUser]);
+
+  const shopLogin = (tenantId?: string) => users.find((u) => u.role !== 'viewer' && tenantOf(u) === tenantId)?.login;
 
   // General dashboard controls
   const [searchTerm, setSearchTerm] = useState('');
@@ -377,13 +351,45 @@ export default function App() {
     }
   };
 
+  // Transition from the old browser-side login: while the old open rules are still live, an old account
+  // (users/usr-... with a plain password) moves to Firebase Auth with the same login, password and shop.
+  // Contracts are not touched: they stay linked to the same shop id.
+  const migrateLegacyAccount = async (legacy: UserAccount, pass: string) => {
+    const uid = await createLogin(legacy.login, pass);
+    // passwordHash: '' keeps the record valid for the old rules that are live during the move
+    await setDoc(doc(db, 'users', uid), {
+      id: uid, login: legacy.login, role: legacy.role, tenantId: legacy.id, createdAt: legacy.createdAt, passwordHash: '',
+    });
+    await deleteDoc(doc(db, 'users', legacy.id));
+  };
+
+  const signInWithLogin = async (rawLogin: string, pass: string) => {
+    const email = loginToEmail(rawLogin);
+    try {
+      await signInWithEmailAndPassword(auth, email, authPassword(pass));
+    } catch (err) {
+      let legacy: UserAccount | undefined;
+      try {
+        const all = await getDocs(collection(db, 'users'));
+        legacy = all.docs
+          .map((d) => d.data() as UserAccount)
+          .find((u) => isLegacy(u) && u.login.toLowerCase() === rawLogin.trim().toLowerCase() && u.passwordHash === pass);
+      } catch {
+        // new rules are live: old records are no longer readable, nothing to move
+      }
+      if (!legacy) throw err;
+      await migrateLegacyAccount(legacy, pass);
+      await signInWithEmailAndPassword(auth, email, authPassword(pass));
+    }
+    localStorage.setItem('installments-saved-login', rawLogin.trim());
+  };
+
   // Authentication submission
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
 
-    const checkLogin = login.trim().toLowerCase();
-    if (!checkLogin) {
+    if (!login.trim()) {
       setLoginError('Пожалуйста, введите логин');
       return;
     }
@@ -393,88 +399,48 @@ export default function App() {
     }
 
     setIsLoading(true);
-
-    setTimeout(() => {
+    try {
+      await signInWithLogin(login, password);
+      setPassword('');
+    } catch (err) {
+      setLoginError(loginErrorText(err));
+    } finally {
       setIsLoading(false);
-      const matchedUser = users.find(
-        (u) => u.login.toLowerCase() === checkLogin && u.passwordHash === password
-      );
-
-      if (matchedUser) {
-        setIsAuthenticated(true);
-        setCurrentUser(matchedUser);
-        localStorage.setItem('isLoggedIn', 'true');
-        localStorage.setItem('installments-current-user', JSON.stringify(matchedUser));
-        localStorage.setItem('installments-saved-login', matchedUser.login);
-        localStorage.setItem('installments-saved-password', matchedUser.passwordHash);
-      } else {
-        setLoginError('Неверный логин или пароль. Попробуйте снова.');
-      }
-    }, 600);
+    }
   };
 
-  const handleLogout = () => {
-    setIsAuthenticated(false);
-    setCurrentUser(null);
-    localStorage.removeItem('isLoggedIn');
-    localStorage.removeItem('installments-current-user');
+  const handleLogout = async () => {
+    await signOut(auth);
+    setAdminPanelSuccess(null);
+    setAdminPanelError(null);
     setLogin(localStorage.getItem('installments-saved-login') || '');
-    setPassword(localStorage.getItem('installments-saved-password') || '');
+    setPassword('');
     setSelectedClient(null);
     setActiveTab('reestr');
   };
 
-  // Pre-fill demo login info
-  const preFillDemoCreds = () => {
-    setLogin('admin');
-    setPassword('admin123');
-    setLoginError(null);
-  };
-
   // Perform quick login for the qwerty/qwerty demo account
-  const handleDemoSignIn = () => {
+  const handleDemoSignIn = async () => {
     setLoginError(null);
     setIsLoading(true);
     setLogin('qwerty');
     setPassword('qwerty');
-
-    setTimeout(() => {
+    try {
+      await signInWithLogin('qwerty', 'qwerty');
+      setPassword('');
+    } catch (err) {
+      setLoginError(loginErrorText(err));
+    } finally {
       setIsLoading(false);
-      const matchedUser = users.find(
-        (u) => u.login.toLowerCase() === 'qwerty' && u.passwordHash === 'qwerty'
-      );
-
-      if (matchedUser) {
-        setIsAuthenticated(true);
-        setCurrentUser(matchedUser);
-        localStorage.setItem('isLoggedIn', 'true');
-        localStorage.setItem('installments-current-user', JSON.stringify(matchedUser));
-        localStorage.setItem('installments-saved-login', 'qwerty');
-        localStorage.setItem('installments-saved-password', 'qwerty');
-      } else {
-        // Safe bypass/fallback check: create or load virtual user session if DB sync is slightly delayed
-        const virtualUser: UserAccount = {
-          id: 'usr-qwerty',
-          login: 'qwerty',
-          passwordHash: 'qwerty',
-          role: 'manager',
-          createdAt: new Date().toLocaleDateString('ru-RU')
-        };
-        setIsAuthenticated(true);
-        setCurrentUser(virtualUser);
-        localStorage.setItem('isLoggedIn', 'true');
-        localStorage.setItem('installments-current-user', JSON.stringify(virtualUser));
-        localStorage.setItem('installments-saved-login', 'qwerty');
-        localStorage.setItem('installments-saved-password', 'qwerty');
-      }
-    }, 600);
+    }
   };
 
-  // Create new manager/admin user account
+  // Create a login: admin creates shops, admins and staff for any shop; a shop creates read-only staff for itself
   const handleAddUserAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdminPanelError(null);
     setAdminPanelSuccess(null);
+    if (!currentUser) return;
 
     const rawLogin = newAdminLogin.trim();
     const rawPass = newAdminPassword.trim();
@@ -501,29 +467,43 @@ export default function App() {
       return;
     }
 
-    const newUser: UserAccount = {
-      id: `usr-${Date.now()}`,
-      login: rawLogin,
-      passwordHash: rawPass,
-      role: newAdminRole,
-      createdAt: new Date().toLocaleDateString('ru-RU')
-    };
+    const isAdmin = currentUser.role === 'admin';
+    const role: UserAccount['role'] = isAdmin ? newAdminRole : 'viewer';
+    const staffTenant = isAdmin ? newStaffTenant : currentUser.tenantId;
+    if (role === 'viewer' && !staffTenant) {
+      setAdminPanelError('Выберите магазин, к которому относится сотрудник');
+      return;
+    }
 
     try {
-      await setDoc(doc(db, 'users', newUser.id), newUser);
-      setAdminPanelSuccess(`Изолированный кабинет "${rawLogin}" успешно создан (${newAdminRole === 'admin' ? 'Администратор платформы' : 'Кабинет арендатора / Тенант'})!`);
-      
+      const uid = await createLogin(rawLogin, rawPass);
+      const newUser: UserAccount = {
+        id: uid,
+        login: rawLogin,
+        role,
+        tenantId: role === 'viewer' ? staffTenant : uid,
+        createdAt: new Date().toLocaleDateString('ru-RU')
+      };
+      await setDoc(doc(db, 'users', uid), newUser);
+      setAdminPanelSuccess(`Логин "${rawLogin}" создан: ${ROLE_LABEL[role]}.`);
+
       // Reset inputs
       setNewAdminLogin('');
       setNewAdminPassword('');
       setNewAdminRole('manager');
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${newUser.id}`);
-      setAdminPanelError('Ошибка сохранения кабинета в Базу Данных');
+    } catch (error: any) {
+      console.error('Create login failed', error);
+      setAdminPanelError(
+        error?.code === 'auth/email-already-in-use'
+          ? `Логин "${rawLogin}" уже занят (возможно, им пользовался удалённый человек). Возьмите другой логин.`
+          : error?.code === 'permission-denied'
+            ? 'База не разрешила сохранить. Если новые правила базы ещё не опубликованы, сначала опубликуйте их.'
+            : 'Ошибка сохранения в Базу Данных'
+      );
     }
   };
 
-  // Delete user account
+  // Delete user account: the login stops working (rules require a profile); the shop's contracts stay
   const handleDeleteUserAccount = async (userId: string) => {
     setAdminPanelError(null);
     setAdminPanelSuccess(null);
@@ -541,14 +521,60 @@ export default function App() {
       return;
     }
 
-    if (confirm(`Вы уверены, что хотите удалить пользователя "${targetUser.login}"?`)) {
+    if (confirm(`Вы уверены, что хотите удалить пользователя "${targetUser.login}"? Его договоры останутся в базе.`)) {
       try {
         await deleteDoc(doc(db, 'users', userId));
         setAdminPanelSuccess(`Пользователь "${targetUser.login}" успешно удален.`);
       } catch (error) {
-        handleFirestoreError(error, OperationType.DELETE, `users/${userId}`);
+        console.error('Delete login failed', error);
         setAdminPanelError('Ошибка удаления из базы данных');
       }
+    }
+  };
+
+  // Admin: move every old-style account at once (old records still hold their plain passwords)
+  const legacyUsers = users.filter(isLegacy);
+  const handleMigrateAll = async () => {
+    setAdminPanelError(null);
+    setAdminPanelSuccess(null);
+    setMigrating(true);
+    const failed: string[] = [];
+    for (const u of legacyUsers) {
+      try {
+        await migrateLegacyAccount(u, u.passwordHash || '');
+      } catch (e) {
+        console.error('Move failed', u.login, e);
+        failed.push(u.login);
+      }
+    }
+    setMigrating(false);
+    if (failed.length) setAdminPanelError(`Не удалось перенести: ${failed.join(', ')}`);
+    else setAdminPanelSuccess('Все логины перенесены. Теперь можно публиковать новые правила базы.');
+  };
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminPanelError(null);
+    setAdminPanelSuccess(null);
+    const user = auth.currentUser;
+    if (!user?.email || !currentUser) return;
+    if (newOwnPassword.trim().length < 4) {
+      setAdminPanelError('Новый пароль должен содержать минимум 4 символа');
+      return;
+    }
+    try {
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, authPassword(oldOwnPassword)));
+      await updatePassword(user, authPassword(newOwnPassword.trim()));
+      setOldOwnPassword('');
+      setNewOwnPassword('');
+      setAdminPanelSuccess('Пароль изменён.');
+    } catch (error: any) {
+      console.error('Password change failed', error);
+      setAdminPanelError(
+        error?.code === 'auth/invalid-credential' || error?.code === 'auth/wrong-password'
+          ? 'Текущий пароль введён неверно'
+          : 'Не удалось сменить пароль'
+      );
     }
   };
 
@@ -711,7 +737,7 @@ export default function App() {
 
     const newClient: ClientInstallment = {
       id: `cl-${Date.now()}`,
-      tenantId: currentUser?.id || 'usr-manager1',
+      tenantId: currentUser?.tenantId,
       firstName: newFirstName.trim(),
       lastName: newLastName.trim(),
       inn: newInn.trim(),
@@ -814,7 +840,7 @@ export default function App() {
         baseClients = clients.filter(c => c.tenantId === selectedTenantFilter);
       }
     } else {
-      baseClients = clients.filter(c => c.tenantId === currentUser.id);
+      baseClients = clients.filter(c => c.tenantId === currentUser.tenantId);
     }
 
     // Second, apply time-range filters (week, month, year, custom range)
@@ -857,6 +883,20 @@ export default function App() {
       return true; // 'all'
     });
   }, [clients, currentUser, selectedTenantFilter, dateFilterType, customStartDate, customEndDate]);
+
+  const downloadReport = (kind: 'contracts' | 'debtors' | 'schedule') => {
+    const today = new Date();
+    const stamp = today.toISOString().slice(0, 10);
+    const shopName = (tenantId?: string) => shopLogin(tenantId) || '';
+    if (kind === 'schedule') {
+      downloadCsv(`MobiCredit-график-платежей-${stamp}.csv`, scheduleReport(tenantFilteredClients, shopName, today));
+      return;
+    }
+    const list = kind === 'debtors'
+      ? tenantFilteredClients.filter((c) => contractStatus(c, today).overdueCount > 0)
+      : tenantFilteredClients;
+    downloadCsv(`MobiCredit-${kind === 'debtors' ? 'должники' : 'договоры'}-${stamp}.csv`, contractsReport(list, shopName, today));
+  };
 
   // 2. Search query filter applied on the isolated/active tenant dataset
   const filteredClients = useMemo(() => {
@@ -922,9 +962,9 @@ export default function App() {
                 {currentUser.login}
               </span>
               <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded uppercase tracking-wider ${
-                currentUser.role === 'admin' ? 'bg-amber-100 text-amber-800' : 'bg-stone-200 text-stone-700'
+                currentUser.role === 'admin' ? 'bg-amber-100 text-amber-800' : currentUser.role === 'viewer' ? 'bg-sky-100 text-sky-800' : 'bg-stone-200 text-stone-700'
               }`}>
-                {currentUser.role === 'admin' ? 'Админ' : 'Менеджер'}
+                {currentUser.role === 'admin' ? 'Админ' : currentUser.role === 'viewer' ? 'Только просмотр' : 'Менеджер'}
               </span>
             </div>
           )}
@@ -949,8 +989,8 @@ export default function App() {
                 <span>Реестр</span>
               </button>
 
-              {/* Access to Admin-management only for admins */}
-              {currentUser?.role === 'admin' && (
+              {/* Logins management: admin (all) and shop (its read-only staff) */}
+              {canEdit && (
                 <button
                   onClick={() => {
                     setActiveTab('users');
@@ -964,7 +1004,7 @@ export default function App() {
                   id="tab_access_control"
                 >
                   <Users className="w-3.5 h-3.5" />
-                  <span>Управление заходами (Админка)</span>
+                  <span>{currentUser?.role === 'admin' ? 'Управление заходами (Админка)' : 'Сотрудники'}</span>
                 </button>
               )}
             </div>
@@ -983,7 +1023,9 @@ export default function App() {
 
       {/* Main Layout Workspace Wrapper */}
       <main className="flex-1 flex flex-col">
-        {!isAuthenticated ? (
+        {!authReady ? (
+          <div className="flex-1" />
+        ) : !isAuthenticated ? (
           /* LOGIN SCREEN: PURE MINIMALIST WITH DUAL PASSWORD & USERNAME FLOW */
           <div className="flex-1 flex flex-col items-center justify-center p-4 bg-stone-50">
             <div className="w-full max-w-[350px]">
@@ -1085,7 +1127,7 @@ export default function App() {
               </motion.div>
             </div>
           </div>
-        ) : activeTab === 'users' && currentUser?.role === 'admin' ? (
+        ) : activeTab === 'users' && canEdit ? (
           /* ADMIN USER ACCOUNTS MANAGEMENT WORKSPACE */
           <div className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 flex flex-col gap-5">
             {/* Header */}
@@ -1096,9 +1138,13 @@ export default function App() {
                     <Lock className="w-5 h-5" />
                   </div>
                   <div>
-                    <h1 className="text-lg sm:text-xl font-bold text-stone-900 tracking-tight">Панель управления арендаторами (Тенанты)</h1>
+                    <h1 className="text-lg sm:text-xl font-bold text-stone-900 tracking-tight">
+                      {currentUser?.role === 'admin' ? 'Панель управления арендаторами (Тенанты)' : 'Сотрудники магазина'}
+                    </h1>
                     <p className="text-xs text-stone-500 leading-relaxed mt-0.5">
-                      Создание индивидуальных изолированных кабинетов и настройка паролей доступа для магазинов и дилеров.
+                      {currentUser?.role === 'admin'
+                        ? 'Создание кабинетов магазинов, администраторов и сотрудников только для просмотра.'
+                        : 'Сотрудник видит все договоры магазина, но ничего не может изменить.'}
                     </p>
                   </div>
                 </div>
@@ -1115,6 +1161,24 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {currentUser?.role === 'admin' && legacyUsers.length > 0 && (
+              <div className="bg-amber-50/60 border border-amber-200/60 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs" id="legacy_move_block">
+                <div className="space-y-0.5">
+                  <p className="font-bold text-stone-800">Старый вход ещё у {legacyUsers.length} логинов: {legacyUsers.map(u => u.login).join(', ')}</p>
+                  <p className="text-stone-500">Перенос сохранит их логины, пароли и договоры. После переноса опубликуйте новые правила базы.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleMigrateAll}
+                  disabled={migrating}
+                  className="py-2 px-4 bg-stone-900 hover:bg-stone-800 text-stone-50 rounded-xl text-xs font-bold shrink-0 cursor-pointer disabled:opacity-60"
+                  id="btn_migrate_all"
+                >
+                  {migrating ? 'Переношу...' : 'Перенести все'}
+                </button>
+              </div>
+            )}
  
             {/* Panels Container */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -1122,7 +1186,7 @@ export default function App() {
               <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-stone-200/50 shadow-[0_2px_12px_rgba(0,0,0,0.01)] space-y-4">
                 <div className="pb-3 border-b border-stone-100 flex items-center gap-2">
                   <UserPlus className="w-4 h-4 text-stone-555" />
-                  <h2 className="text-sm font-bold text-stone-800 uppercase tracking-tight">Новый кабинет арендатора (Тенант)</h2>
+                  <h2 className="text-sm font-bold text-stone-800 uppercase tracking-tight">{currentUser?.role === 'admin' ? 'Новый кабинет арендатора (Тенант)' : 'Новый сотрудник'}</h2>
                 </div>
  
                 <form onSubmit={handleAddUserAccount} className="space-y-3.5">
@@ -1153,9 +1217,9 @@ export default function App() {
                     />
                   </div>
  
-                  <div>
+                  {currentUser?.role === 'admin' && <div>
                     <label className="block text-[10px] font-bold text-stone-500 uppercase tracking-wider mb-1 font-sans">Тип кабинета в системе</label>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
                         onClick={() => setNewAdminRole('manager')}
@@ -1180,11 +1244,36 @@ export default function App() {
                       >
                         Админ платформ.
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setNewAdminRole('viewer')}
+                        className={`py-2 px-3 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                          newAdminRole === 'viewer'
+                            ? 'bg-sky-700 border-sky-700 text-sky-50 shadow-sm'
+                            : 'bg-stone-50 hover:bg-stone-100 border-stone-200 text-stone-600'
+                        }`}
+                        id="btn_role_viewer"
+                      >
+                        Сотрудник (просмотр)
+                      </button>
                     </div>
+                    {newAdminRole === 'viewer' && (
+                      <select
+                        value={newStaffTenant}
+                        onChange={(e) => setNewStaffTenant(e.target.value)}
+                        className="mt-2 w-full px-3 py-2 border border-stone-200 rounded-lg text-xs bg-white focus:outline-none focus:border-stone-900"
+                        id="select_staff_shop"
+                      >
+                        <option value="">Выберите магазин сотрудника</option>
+                        {users.filter(u => u.role !== 'viewer').map(u => (
+                          <option key={u.id} value={tenantOf(u)}>{u.login}</option>
+                        ))}
+                      </select>
+                    )}
                     <p className="text-[9px] text-stone-400 mt-1.5 italic leading-relaxed">
-                      * Тенанты (Магазины) ведут полностью независимый, изолированный учет клиентов рассрочки. Они не видят чужие данные и не имеют доступа в эту панель настроек.
+                      * Тенанты (Магазины) ведут полностью независимый, изолированный учет клиентов рассрочки. Они не видят чужие данные и не имеют доступа в эту панель настроек. Сотрудник видит договоры своего магазина и ничего не может изменить.
                     </p>
-                  </div>
+                  </div>}
  
                   {/* Errors & Alerts */}
                   {adminPanelError && (
@@ -1205,7 +1294,34 @@ export default function App() {
                     id="btn_admin_add_user_submit"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
-                    <span>Создать кабинет тенанта</span>
+                    <span>{currentUser?.role === 'admin' ? 'Создать кабинет тенанта' : 'Создать сотрудника (только просмотр)'}</span>
+                  </button>
+                </form>
+
+                <form onSubmit={handleChangeOwnPassword} className="pt-4 border-t border-stone-100 space-y-2.5" id="form_own_password">
+                  <h3 className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">Сменить мой пароль ({currentUser?.login})</h3>
+                  <input
+                    type="password"
+                    placeholder="Текущий пароль"
+                    value={oldOwnPassword}
+                    onChange={(e) => setOldOwnPassword(e.target.value)}
+                    className="w-full px-3 py-2 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-900"
+                    id="input_old_own_password"
+                  />
+                  <input
+                    type="password"
+                    placeholder="Новый пароль"
+                    value={newOwnPassword}
+                    onChange={(e) => setNewOwnPassword(e.target.value)}
+                    className="w-full px-3 py-2 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-900"
+                    id="input_new_own_password"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 rounded-lg text-xs font-bold cursor-pointer"
+                    id="btn_change_own_password"
+                  >
+                    Сменить пароль
                   </button>
                 </form>
               </div>
@@ -1244,19 +1360,21 @@ export default function App() {
                               <span className="text-[8px] font-extrabold bg-amber-500 text-white px-1.5 py-0.5 rounded uppercase tracking-wider">Это Вы</span>
                             )}
                             <span className={`text-[8.5px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wider ${
-                              acc.role === 'admin' ? 'bg-amber-100 text-amber-850 border border-amber-200/50' : 'bg-stone-205 text-stone-705'
+                              acc.role === 'admin' ? 'bg-amber-100 text-amber-850 border border-amber-200/50' : acc.role === 'viewer' ? 'bg-sky-100 text-sky-800' : 'bg-stone-205 text-stone-705'
                             }`}>
-                              {acc.role === 'admin' ? 'Администратор' : 'Менеджер'}
+                              {ROLE_LABEL[acc.role]}
                             </span>
+                            {isLegacy(acc) && (
+                              <span className="text-[8px] font-extrabold bg-amber-500/15 text-amber-800 px-1.5 py-0.5 rounded uppercase tracking-wider">Старый вход</span>
+                            )}
                           </div>
 
-                          <div className="flex items-center gap-1.5 font-mono text-[11px] text-stone-500">
-                            <KeyRound className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                            <span>Пароль:</span>
-                            <span className="font-extrabold text-stone-800 bg-white border border-stone-200 px-2 py-0.5 rounded text-[11px]">
-                              {acc.passwordHash}
-                            </span>
-                          </div>
+                          {acc.role === 'viewer' && (
+                            <div className="flex items-center gap-1.5 font-mono text-[11px] text-stone-500">
+                              <KeyRound className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                              <span>Магазин: {shopLogin(acc.tenantId) || '?'}</span>
+                            </div>
+                          )}
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
@@ -1265,7 +1383,7 @@ export default function App() {
                             <span className="text-[10px] font-mono text-stone-500">{acc.createdAt || 'Мгновенно'}</span>
                           </div>
 
-                          {!isSuperadmin && !isSelf && (
+                          {!isSuperadmin && !isSelf && (currentUser?.role === 'admin' || acc.role === 'viewer') && (
                             <button
                               onClick={() => handleDeleteUserAccount(acc.id)}
                               className="p-1.5 bg-white hover:bg-red-50 text-stone-400 hover:text-red-650 border border-stone-200 hover:border-red-150 rounded-lg transition-colors cursor-pointer"
@@ -1297,14 +1415,14 @@ export default function App() {
                 </div>
 
                 {/* Action: Open New Client Form drawer */}
-                <button
+                {canEdit && <button
                   onClick={() => setIsAddModalOpen(true)}
                   className="py-2.5 px-4 bg-stone-900 hover:bg-stone-850 active:bg-stone-950 text-stone-50 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 tracking-tight transition-all cursor-pointer shadow-sm shrink-0"
                   id="btn_add_client_trigger"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Новый заемщик</span>
-                </button>
+                </button>}
               </div>
 
               {/* Date & Analytics Filter Bar */}
@@ -1465,6 +1583,26 @@ export default function App() {
                   <span className="text-[9px] text-stone-400 block mt-0.5 font-medium">Маржа в активных договорах</span>
                 </div>
               </div>
+
+              {/* Reports for the legal department: CSV for Excel, same period and shop as on screen */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-dotted border-stone-200 text-xs" id="legal_reports">
+                <span className="font-bold text-stone-500 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
+                  <Download className="w-3.5 h-3.5" />
+                  Отчёт для юристов (Excel):
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" onClick={() => downloadReport('contracts')} className="px-3 py-1.5 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg font-bold text-stone-700 cursor-pointer" id="btn_report_contracts">
+                    Все договоры
+                  </button>
+                  <button type="button" onClick={() => downloadReport('debtors')} className="px-3 py-1.5 bg-white hover:bg-red-50 border border-stone-200 rounded-lg font-bold text-red-700 cursor-pointer" id="btn_report_debtors">
+                    Только должники
+                  </button>
+                  <button type="button" onClick={() => downloadReport('schedule')} className="px-3 py-1.5 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg font-bold text-stone-700 cursor-pointer" id="btn_report_schedule">
+                    График платежей
+                  </button>
+                </div>
+                <span className="text-[10px] text-stone-400">Учитывает выбранный период{currentUser?.role === 'admin' ? ' и магазин' : ''}</span>
+              </div>
             </div>
 
             {/* Multi-tenant selector bar ONLY for platforms admins */}
@@ -1489,16 +1627,16 @@ export default function App() {
                     Все кабинеты ({clients.length})
                   </button>
                   {users.filter(u => u.role === 'manager').map(u => {
-                    const count = clients.filter(c => c.tenantId === u.id).length;
+                    const count = clients.filter(c => c.tenantId === tenantOf(u)).length;
                     return (
                       <button
                         key={u.id}
                         onClick={() => {
-                          setSelectedTenantFilter(u.id);
+                          setSelectedTenantFilter(tenantOf(u));
                           setSelectedClient(null);
                         }}
                         className={`px-3 py-1.5 rounded-md border font-sans text-xs font-bold transition-all cursor-pointer ${
-                          selectedTenantFilter === u.id
+                          selectedTenantFilter === tenantOf(u)
                             ? 'bg-amber-600 border-amber-600 text-amber-50 shadow-sm'
                             : 'bg-white hover:bg-stone-105 border-stone-200 text-stone-650'
                         }`}
@@ -1636,7 +1774,7 @@ export default function App() {
                                 <span className={`text-[9.5px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wider ${
                                   isSelected ? 'bg-amber-500/20 text-amber-200 border border-amber-500/30' : 'bg-stone-100 text-stone-600 border border-stone-200/50'
                                 }`}>
-                                  Кабинет: {users.find(u => u.id === client.tenantId)?.login || 'default'}
+                                  Кабинет: {shopLogin(client.tenantId) || 'default'}
                                 </span>
                               )}
                             </div>
@@ -1743,14 +1881,14 @@ export default function App() {
                           {currentUser?.role === 'admin' && (
                             <div className="pt-1.5">
                               <span className="font-mono text-[11px] text-amber-850 font-bold bg-amber-50/70 border border-amber-200/50 rounded-lg px-2.5 py-1.5 inline-block">
-                                <strong>Владелец договора:</strong> {users.find(u => u.id === selectedClient.tenantId)?.login || 'По умолчанию'}
+                                <strong>Владелец договора:</strong> {shopLogin(selectedClient.tenantId) || 'По умолчанию'}
                               </span>
                             </div>
                           )}
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-2">
-                        <div className="flex items-center gap-1.5">
+                        {canEdit && <div className="flex items-center gap-1.5">
                           <button
                             onClick={() => openEditClientModal(selectedClient)}
                             className="p-1 px-1.5 bg-sky-50 hover:bg-sky-100 border border-sky-100 text-sky-600 rounded-md text-[10px] font-bold uppercase tracking-wider cursor-pointer"
@@ -1763,7 +1901,7 @@ export default function App() {
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        </div>
+                        </div>}
                         <button 
                           onClick={closeClientCard}
                           className="p-1 px-1.5 bg-stone-50 hover:bg-stone-100 text-stone-500 rounded-md text-xs font-semibold cursor-pointer hidden lg:block border border-stone-200/50"
@@ -1857,7 +1995,7 @@ export default function App() {
 
                     {/* Payment deduction action panel */}
                     {selectedClient.totalRemaining > 0 ? (
-                      <div className="bg-[#FAF9FB] border border-stone-200 rounded-2xl p-4 space-y-3.5">
+                      canEdit && <div className="bg-[#FAF9FB] border border-stone-200 rounded-2xl p-4 space-y-3.5">
                         <div className="space-y-0.5">
                           <h3 className="text-xs sm:text-sm font-bold text-stone-950">Погашение рассрочки</h3>
                           <p className="text-[11px] text-stone-450">Сумма спишется из остатка долга и пересчитает платежи</p>

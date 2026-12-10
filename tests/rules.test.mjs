@@ -1,0 +1,151 @@
+// Checks firestore.rules on the local Firebase emulators (never the live base).
+// Run: npm run test:rules
+import { initializeApp } from 'firebase/app';
+import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from 'firebase/auth';
+import {
+  getFirestore, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, where,
+} from 'firebase/firestore';
+
+const PROJECT = 'demo-mobicredit';
+const DB = 'ai-studio-7a4b6ab8-6410-4a10-b272-2d6641cbe84f';
+const REST = `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/${DB}/documents`;
+
+// Seeding bypasses the rules ("Bearer owner" works only on the emulator).
+const val = (x) => typeof x === 'string' ? { stringValue: x }
+  : typeof x === 'number' ? { integerValue: String(x) }
+  : Array.isArray(x) ? { arrayValue: { values: x.map(val) } }
+  : { mapValue: { fields: fields(x) } };
+const fields = (o) => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, val(x)]));
+async function seed(path, data) {
+  const r = await fetch(`${REST}/${path}`, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: fields(data) }),
+  });
+  if (!r.ok) throw new Error(`seed ${path}: ${r.status} ${await r.text()}`);
+}
+
+let appNo = 0;
+async function session(email) {
+  const app = initializeApp({ projectId: PROJECT, apiKey: 'demo-key', authDomain: 'demo.local' }, `s${appNo++}`);
+  const auth = getAuth(app);
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  const db = getFirestore(app, DB);
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  const uid = email ? (await createUserWithEmailAndPassword(auth, email, 'secret123')).user.uid : null;
+  return { db, uid };
+}
+
+const results = [];
+async function ok(name, run) {
+  try { await run(); results.push([true, name]); } catch (e) { results.push([false, name, e.code || e.message]); }
+}
+async function denied(name, run) {
+  try { await run(); results.push([false, name, 'was ALLOWED']); } catch (e) {
+    results.push([e.code === 'permission-denied', name, e.code || e.message]);
+  }
+}
+
+const contract = (id, tenantId, extra = {}) => ({
+  id, tenantId, firstName: 'Азамат', lastName: 'Тестов', inn: '12345678901234', phoneModel: 'iPhone 15',
+  imei: '356789012345678', phonePrice: 60000, markupPercent: 20, totalRemaining: 72000,
+  payments: [{ id: 'p1', date: '10.01.2027', amount: 12000, status: 'pending' }], createdAt: '2026-12-10T10:00:00.000Z',
+  ...extra,
+});
+const profile = (uid, login, role, tenantId) => ({ id: uid, login, role, tenantId, createdAt: '10.12.2026' });
+
+const anon = await session(null);
+const admin = await session('admin@t.local');
+const shopA = await session('shopa@t.local');
+const shopB = await session('shopb@t.local');
+const staffA = await session('staffa@t.local');
+const gone = await session('gone@t.local'); // Auth account left after the profile was deleted
+const stranger = await session('stranger@t.local'); // signed up by itself, no profile
+
+await seed(`users/${admin.uid}`, profile(admin.uid, 'admin', 'admin', 'usr-admin'));
+await seed(`users/${shopA.uid}`, profile(shopA.uid, 'shopa', 'manager', 'usr-a'));
+await seed(`users/${shopB.uid}`, profile(shopB.uid, 'shopb', 'manager', 'usr-b'));
+await seed(`users/${staffA.uid}`, profile(staffA.uid, 'staffa', 'viewer', 'usr-a'));
+await seed('clients/cl-a', contract('cl-a', 'usr-a'));
+await seed('clients/cl-b', contract('cl-b', 'usr-b'));
+
+const clientsOf = (s, t) => getDocs(query(collection(s.db, 'clients'), where('tenantId', '==', t)));
+const usersOf = (s, t) => getDocs(query(collection(s.db, 'users'), where('tenantId', '==', t)));
+
+// Without login: nothing at all
+await denied('anon: read contract', () => getDoc(doc(anon.db, 'clients/cl-a')));
+await denied('anon: list contracts', () => getDocs(collection(anon.db, 'clients')));
+await denied('anon: list users', () => getDocs(collection(anon.db, 'users')));
+await denied('anon: create contract', () => setDoc(doc(anon.db, 'clients/cl-x'), contract('cl-x', 'usr-a')));
+await denied('anon: delete contract', () => deleteDoc(doc(anon.db, 'clients/cl-a')));
+
+// Staff (read-only) of shop A
+await ok('staff: list own shop contracts', async () => {
+  const s = await clientsOf(staffA, 'usr-a');
+  if (s.size !== 1) throw new Error(`expected 1, got ${s.size}`);
+});
+await ok('staff: read own shop contract', () => getDoc(doc(staffA.db, 'clients/cl-a')));
+await ok('staff: list own shop users', () => usersOf(staffA, 'usr-a'));
+await denied('staff: read other shop contract', () => getDoc(doc(staffA.db, 'clients/cl-b')));
+await denied('staff: list all contracts', () => getDocs(collection(staffA.db, 'clients')));
+await denied('staff: list all users', () => getDocs(collection(staffA.db, 'users')));
+await denied('staff: take a payment (update)', () =>
+  setDoc(doc(staffA.db, 'clients/cl-a'), contract('cl-a', 'usr-a', { totalRemaining: 0 })));
+await denied('staff: create contract', () => setDoc(doc(staffA.db, 'clients/cl-s'), contract('cl-s', 'usr-a')));
+await denied('staff: delete contract', () => deleteDoc(doc(staffA.db, 'clients/cl-a')));
+await denied('staff: make self manager', () =>
+  setDoc(doc(staffA.db, `users/${staffA.uid}`), profile(staffA.uid, 'staffa', 'manager', 'usr-a')));
+await denied('staff: create another staff', () =>
+  setDoc(doc(staffA.db, 'users/newstaff1'), profile('newstaff1', 'x1', 'viewer', 'usr-a')));
+await denied('staff: delete shop owner', () => deleteDoc(doc(staffA.db, `users/${shopA.uid}`)));
+
+// Shop A owner
+await ok('shop: update own contract', () =>
+  setDoc(doc(shopA.db, 'clients/cl-a'), contract('cl-a', 'usr-a', { totalRemaining: 60000 })));
+await ok('shop: create own contract', () => setDoc(doc(shopA.db, 'clients/cl-a2'), contract('cl-a2', 'usr-a')));
+await denied('shop: read other shop contract', () => getDoc(doc(shopA.db, 'clients/cl-b')));
+await denied('shop: update other shop contract', () => setDoc(doc(shopA.db, 'clients/cl-b'), contract('cl-b', 'usr-b')));
+await denied('shop: create contract for other shop', () => setDoc(doc(shopA.db, 'clients/cl-a3'), contract('cl-a3', 'usr-b')));
+await denied('shop: move contract to other shop', () => setDoc(doc(shopA.db, 'clients/cl-a'), contract('cl-a', 'usr-b')));
+await ok('shop: create own staff', () => setDoc(doc(shopA.db, 'users/newstaff2'), profile('newstaff2', 'x2', 'viewer', 'usr-a')));
+await ok('shop: delete own staff', () => deleteDoc(doc(shopA.db, 'users/newstaff2')));
+await denied('shop: create staff for other shop', () =>
+  setDoc(doc(shopA.db, 'users/newstaff3'), profile('newstaff3', 'x3', 'viewer', 'usr-b')));
+await denied('shop: create manager', () => setDoc(doc(shopA.db, 'users/newmgr'), profile('newmgr', 'x4', 'manager', 'usr-a')));
+await denied('shop: create admin', () => setDoc(doc(shopA.db, 'users/newadm'), profile('newadm', 'x5', 'admin', 'usr-a')));
+await denied('shop: delete other shop', () => deleteDoc(doc(shopA.db, `users/${shopB.uid}`)));
+
+// Someone who signed up to Firebase Auth by himself
+await denied('stranger: make own admin profile', () =>
+  setDoc(doc(stranger.db, `users/${stranger.uid}`), profile(stranger.uid, 'hacker', 'admin', 'usr-h')));
+await denied('stranger: make own staff profile in shop A', () =>
+  setDoc(doc(stranger.db, `users/${stranger.uid}`), profile(stranger.uid, 'hacker', 'viewer', 'usr-a')));
+await denied('stranger: list shop A contracts', () => clientsOf(stranger, 'usr-a'));
+
+// Admin
+await ok('admin: list all contracts', () => getDocs(collection(admin.db, 'clients')));
+await ok('admin: list all users', () => getDocs(collection(admin.db, 'users')));
+await ok('admin: update any contract', () => setDoc(doc(admin.db, 'clients/cl-b'), contract('cl-b', 'usr-b', { totalRemaining: 1 })));
+await ok('admin: create shop', () => setDoc(doc(admin.db, 'users/shopc'), profile('shopc', 'shopc', 'manager', 'shopc')));
+await ok('admin: create staff for shop B', () => setDoc(doc(admin.db, 'users/staffb'), profile('staffb', 'staffb', 'viewer', 'usr-b')));
+await denied('admin: delete himself', () => deleteDoc(doc(admin.db, `users/${admin.uid}`)));
+
+// Deleted staff loses access immediately
+await seed(`users/${gone.uid}`, profile(gone.uid, 'gone', 'viewer', 'usr-a'));
+await ok('gone: reads while profile exists', () => getDoc(doc(gone.db, 'clients/cl-a')));
+await ok('admin: delete staff', () => deleteDoc(doc(admin.db, `users/${gone.uid}`)));
+await denied('gone: read after delete', () => getDoc(doc(gone.db, 'clients/cl-a')));
+
+// Nothing was lost on the way
+await ok('contracts still there', async () => {
+  const s = await getDocs(collection(admin.db, 'clients'));
+  if (s.size !== 3) throw new Error(`expected 3, got ${s.size}`);
+});
+
+let failed = 0;
+for (const [pass, name, why] of results) {
+  if (!pass) failed++;
+  console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${pass ? '' : `  (${why})`}`);
+}
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

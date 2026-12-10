@@ -1,11 +1,57 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+/// <reference types="vite/client" />
+import { initializeApp, deleteApp, FirebaseOptions } from 'firebase/app';
+import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, Auth } from 'firebase/auth';
+import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
+import liveConfig from '../firebase-applet-config.json';
+
+// Local checks only: `VITE_EMULATORS=1 npm run dev` talks to Firebase emulators (demo project), never to the live base.
+const useEmulators = !!import.meta.env.VITE_EMULATORS;
+const firebaseConfig: FirebaseOptions & { firestoreDatabaseId: string } =
+  useEmulators ? { ...liveConfig, projectId: 'demo-mobicredit' } : liveConfig;
+
+const withEmulator = (a: Auth) => {
+  if (useEmulators) connectAuthEmulator(a, 'http://127.0.0.1:9099', { disableWarnings: true });
+  return a;
+};
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId); /* CRITICAL: The app will break without this line */
-export const auth = getAuth();
+export const auth = withEmulator(getAuth(app));
+if (useEmulators) connectFirestoreEmulator(db, '127.0.0.1', 8080);
+
+// Firebase Auth needs an email; each login maps to a fixed hidden address that never receives mail.
+export const loginToEmail = (login: string) => {
+  const l = login.trim().toLowerCase();
+  const local = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/.test(l)
+    ? l
+    : 'x+' + Array.from(new TextEncoder().encode(l), (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${local}@${firebaseConfig.authDomain}`;
+};
+
+// Firebase wants 6+ characters, old accounts may have 4; the prefix keeps their passwords working.
+export const authPassword = (password: string) => `mc-${password}`;
+
+// Creates (or, with the same password, reuses) a login without signing the current user out:
+// the sign-up runs in a throwaway second Firebase app.
+export async function createLogin(login: string, password: string): Promise<string> {
+  const tmp = initializeApp(firebaseConfig, `create-${Date.now()}`);
+  try {
+    const tmpAuth = withEmulator(getAuth(tmp));
+    const email = loginToEmail(login);
+    try {
+      return (await createUserWithEmailAndPassword(tmpAuth, email, authPassword(password))).user.uid;
+    } catch (e: any) {
+      if (e?.code !== 'auth/email-already-in-use') throw e;
+      try {
+        return (await signInWithEmailAndPassword(tmpAuth, email, authPassword(password))).user.uid;
+      } catch {
+        throw e;
+      }
+    }
+  } finally {
+    await deleteApp(tmp);
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',

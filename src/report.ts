@@ -1,0 +1,101 @@
+import type { ClientInstallment } from './types';
+
+const DAY = 24 * 60 * 60 * 1000;
+const parseDot = (s: string) => {
+  const [d, m, y] = s.split('.').map(Number);
+  return new Date(y, m - 1, d);
+};
+const fmt = (d: Date) => d.toLocaleDateString('ru-RU');
+
+export interface ContractStatus {
+  total: number; // сумма договора, считается как в приложении: цена + наценка
+  paid: number;
+  overdueSum: number;
+  overdueCount: number;
+  firstOverdue: Date | null;
+  daysOverdue: number;
+  next: { date: string; amount: number } | null;
+  status: 'Закрыт' | 'Просрочка' | 'Активен';
+}
+
+export function contractStatus(c: ClientInstallment, today: Date): ContractStatus {
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const total = Math.round(c.phonePrice * (1 + c.markupPercent / 100));
+  const closed = c.totalRemaining === 0;
+  const pending = closed ? [] : c.payments.filter((p) => p.status === 'pending');
+  const overdue = pending.filter((p) => parseDot(p.date) < start);
+  const firstOverdue = overdue.length ? new Date(Math.min(...overdue.map((p) => parseDot(p.date).getTime()))) : null;
+  const next = pending.find((p) => parseDot(p.date) >= start);
+  return {
+    total,
+    paid: Math.max(0, total - c.totalRemaining),
+    overdueSum: overdue.reduce((s, p) => s + p.amount, 0),
+    overdueCount: overdue.length,
+    firstOverdue,
+    daysOverdue: firstOverdue ? Math.round((start.getTime() - firstOverdue.getTime()) / DAY) : 0,
+    next: next ? { date: next.date, amount: next.amount } : null,
+    status: closed ? 'Закрыт' : overdue.length ? 'Просрочка' : 'Активен',
+  };
+}
+
+// Excel needs long numbers (ИНН, IMEI, phones) as text, or it shows 1,23E+13 and eats digits.
+const asText = (s?: string) => ({ text: s ?? '' });
+type Cell = string | number | { text: string } | null | undefined;
+
+const cell = (v: Cell) => {
+  if (v == null) return '';
+  if (typeof v === 'number') return String(v);
+  let s: string;
+  if (typeof v === 'object') s = `="${v.text.replace(/"/g, '""')}"`;
+  else s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v; // a value must never start a formula
+  return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+// Russian Excel opens UTF-8 CSV correctly with a BOM and ';' between columns.
+export const toCsv = (rows: Cell[][]) => '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
+
+export function contractsReport(clients: ClientInstallment[], shopName: (tenantId?: string) => string, today: Date) {
+  const head = [
+    '№', 'Магазин', 'Дата договора', 'Фамилия', 'Имя', 'ИНН / паспорт', 'Телефоны', 'Модель телефона', 'IMEI',
+    'Цена телефона, сом', 'Наценка, %', 'Сумма договора, сом', 'Оплачено, сом', 'Остаток, сом', 'Срок, мес',
+    'Платежей оплачено', 'Ближайший платёж, дата', 'Ближайший платёж, сом', 'Просрочено, сом',
+    'Просроченных платежей', 'Первая просрочка, дата', 'Дней просрочки', 'Статус',
+  ];
+  const rows = clients.map((c, i) => {
+    const s = contractStatus(c, today);
+    return [
+      i + 1, shopName(c.tenantId), c.createdAt ? fmt(new Date(c.createdAt)) : '', c.lastName, c.firstName,
+      asText(c.inn), asText(c.phone), c.phoneModel, asText(c.imei),
+      c.phonePrice, c.markupPercent, s.total, s.paid, c.totalRemaining, c.payments.length,
+      c.payments.filter((p) => p.status === 'paid').length, s.next?.date ?? '', s.next?.amount ?? '',
+      s.overdueSum, s.overdueCount, s.firstOverdue ? fmt(s.firstOverdue) : '', s.daysOverdue, s.status,
+    ];
+  });
+  return toCsv([head, ...rows]);
+}
+
+export function scheduleReport(clients: ClientInstallment[], shopName: (tenantId?: string) => string, today: Date) {
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const head = ['Магазин', 'Фамилия', 'Имя', 'ИНН / паспорт', 'Телефоны', 'IMEI', '№ платежа', 'Дата платежа', 'Сумма, сом', 'Статус', 'Дней просрочки'];
+  const rows: Cell[][] = [];
+  for (const c of clients) {
+    c.payments.forEach((p, i) => {
+      const paid = p.status === 'paid' || c.totalRemaining === 0;
+      const late = !paid && parseDot(p.date) < start ? Math.round((start.getTime() - parseDot(p.date).getTime()) / DAY) : 0;
+      rows.push([
+        shopName(c.tenantId), c.lastName, c.firstName, asText(c.inn), asText(c.phone), asText(c.imei),
+        i + 1, p.date, p.amount, paid ? 'Оплачен' : late ? 'Просрочен' : 'Ожидает', late,
+      ]);
+    });
+  }
+  return toCsv([head, ...rows]);
+}
+
+export function downloadCsv(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

@@ -22,10 +22,11 @@ export interface ClientInstallment {
 }
 
 export interface UserAccount {
-  id: string;
+  id: string; // uid в Firebase Auth (у старых, ещё не перенесённых записей: usr-...)
   login: string;
-  passwordHash: string; // В нашей локальной системе сохраняем как открытый пароль или хэш, для простоты обычная строка
-  role: 'admin' | 'manager';
+  role: 'admin' | 'manager' | 'viewer'; // viewer: сотрудник магазина, только просмотр
+  tenantId?: string; // кабинет (магазин), к которому относится пользователь; нет только у старых записей
+  passwordHash?: string; // только у старых записей (открытый пароль), удаляется при переносе
   createdAt: string;
 }
 
