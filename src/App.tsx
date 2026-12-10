@@ -35,7 +35,14 @@ import { collection, doc, setDoc, deleteDoc, onSnapshot, query, where, getDoc, g
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
 import { db, auth, handleFirestoreError, OperationType, createLogin, loginToEmail, authPassword } from './firebase';
 
-// Old versions kept every password and every contract in the browser; wipe those copies.
+// The old version kept users signed in with the password saved in the browser: take it once so the update
+// does not log anyone out (many never typed it again), then wipe every old copy of passwords and contracts.
+let oldSession: { login: string; password: string; signedIn: boolean } | null = {
+  login: localStorage.getItem('installments-saved-login') || '',
+  password: localStorage.getItem('installments-saved-password') || '',
+  signedIn: localStorage.getItem('isLoggedIn') === 'true',
+};
+if (!oldSession.login || !oldSession.password) oldSession = null;
 ['installments-users-v1', 'installments-saved-password', 'clients-database-v2', 'isLoggedIn', 'installments-current-user']
   .forEach((k) => localStorage.removeItem(k));
 
@@ -104,7 +111,8 @@ export default function App() {
   const [login, setLogin] = useState(() => {
     return localStorage.getItem('installments-saved-login') || '';
   });
-  const [password, setPassword] = useState('');
+  // Old version kept the password typed in on the login form after «Выйти»: keep that once
+  const [password, setPassword] = useState(() => (oldSession && !oldSession.signedIn ? oldSession.password : ''));
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -128,6 +136,16 @@ export default function App() {
 
   useEffect(() => onAuthStateChanged(auth, async (user) => {
     if (!user) {
+      const old = oldSession?.signedIn ? oldSession : null;
+      oldSession = null;
+      if (old) {
+        try {
+          await signInWithLogin(old.login, old.password);
+          return; // the listener fires again with the signed-in user
+        } catch {
+          // saved password no longer valid: show the login form
+        }
+      }
       setCurrentUser(null);
       setAuthReady(true);
       return;
