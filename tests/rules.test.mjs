@@ -59,6 +59,8 @@ const admin = await session('admin@t.local');
 const shopA = await session('shopa@t.local');
 const shopB = await session('shopb@t.local');
 const staffA = await session('staffa@t.local');
+const cashA = await session('casha@t.local');
+const shopA2 = await session('shopa2@t.local'); // second login of shop A after a forgotten password
 const gone = await session('gone@t.local'); // Auth account left after the profile was deleted
 const stranger = await session('stranger@t.local'); // signed up by itself, no profile
 
@@ -66,6 +68,7 @@ await seed(`users/${admin.uid}`, profile(admin.uid, 'admin', 'admin', 'usr-admin
 await seed(`users/${shopA.uid}`, profile(shopA.uid, 'shopa', 'manager', 'usr-a'));
 await seed(`users/${shopB.uid}`, profile(shopB.uid, 'shopb', 'manager', 'usr-b'));
 await seed(`users/${staffA.uid}`, profile(staffA.uid, 'staffa', 'viewer', 'usr-a'));
+await seed(`users/${cashA.uid}`, profile(cashA.uid, 'casha', 'cashier', 'usr-a'));
 await seed('clients/cl-a', contract('cl-a', 'usr-a'));
 await seed('clients/cl-b', contract('cl-b', 'usr-b'));
 
@@ -99,6 +102,29 @@ await denied('staff: create another staff', () =>
   setDoc(doc(staffA.db, 'users/newstaff1'), profile('newstaff1', 'x1', 'viewer', 'usr-a')));
 await denied('staff: delete shop owner', () => deleteDoc(doc(staffA.db, `users/${shopA.uid}`)));
 
+// Cashier of shop A: payments only
+const sched = (status) => [{ id: 'p1', date: '10.01.2027', amount: 12000, status }];
+const logEntry = (extra = {}) => ({
+  id: 'pay-1', at: '2026-12-10T10:00:00.000Z', amount: 12000, by: 'casha', remainingAfter: 60000, scheduleAfter: 'x',
+  before: { totalRemaining: 72000, payments: sched('pending') }, ...extra,
+});
+await ok('cashier: take a payment', () => setDoc(doc(cashA.db, 'clients/cl-a'),
+  contract('cl-a', 'usr-a', { totalRemaining: 60000, payments: sched('paid'), paymentLog: [logEntry()] })));
+await ok('cashier: cancel the payment', () => setDoc(doc(cashA.db, 'clients/cl-a'),
+  contract('cl-a', 'usr-a', { paymentLog: [logEntry({ cancelledAt: '2026-12-10T10:05:00.000Z', cancelledBy: 'casha' })] })));
+await denied('cashier: erase payment history', () => setDoc(doc(cashA.db, 'clients/cl-a'),
+  contract('cl-a', 'usr-a', { paymentLog: [] })));
+await denied('cashier: change client name', () => setDoc(doc(cashA.db, 'clients/cl-a'),
+  contract('cl-a', 'usr-a', { firstName: 'Другой', paymentLog: [logEntry({ cancelledAt: '2026-12-10T10:05:00.000Z', cancelledBy: 'casha' })] })));
+await denied('cashier: change price', () => setDoc(doc(cashA.db, 'clients/cl-a'),
+  contract('cl-a', 'usr-a', { phonePrice: 1, paymentLog: [logEntry({ cancelledAt: '2026-12-10T10:05:00.000Z', cancelledBy: 'casha' })] })));
+await denied('cashier: payment in other shop', () => setDoc(doc(cashA.db, 'clients/cl-b'),
+  contract('cl-b', 'usr-b', { totalRemaining: 60000, paymentLog: [logEntry()] })));
+await denied('cashier: create contract', () => setDoc(doc(cashA.db, 'clients/cl-c'), contract('cl-c', 'usr-a')));
+await denied('cashier: delete contract', () => deleteDoc(doc(cashA.db, 'clients/cl-a')));
+await denied('cashier: create staff', () => setDoc(doc(cashA.db, 'users/newstaff9'), profile('newstaff9', 'x9', 'cashier', 'usr-a')));
+await denied('cashier: delete staff', () => deleteDoc(doc(cashA.db, `users/${staffA.uid}`)));
+
 // Shop A owner
 await ok('shop: update own contract', () =>
   setDoc(doc(shopA.db, 'clients/cl-a'), contract('cl-a', 'usr-a', { totalRemaining: 60000 })));
@@ -109,6 +135,10 @@ await denied('shop: create contract for other shop', () => setDoc(doc(shopA.db, 
 await denied('shop: move contract to other shop', () => setDoc(doc(shopA.db, 'clients/cl-a'), contract('cl-a', 'usr-b')));
 await ok('shop: create own staff', () => setDoc(doc(shopA.db, 'users/newstaff2'), profile('newstaff2', 'x2', 'viewer', 'usr-a')));
 await ok('shop: delete own staff', () => deleteDoc(doc(shopA.db, 'users/newstaff2')));
+await ok('shop: create own cashier', () => setDoc(doc(shopA.db, 'users/newcash1'), profile('newcash1', 'c1', 'cashier', 'usr-a')));
+await ok('shop: delete own cashier', () => deleteDoc(doc(shopA.db, 'users/newcash1')));
+await denied('shop: create cashier for other shop', () =>
+  setDoc(doc(shopA.db, 'users/newcash2'), profile('newcash2', 'c2', 'cashier', 'usr-b')));
 await denied('shop: create staff for other shop', () =>
   setDoc(doc(shopA.db, 'users/newstaff3'), profile('newstaff3', 'x3', 'viewer', 'usr-b')));
 await denied('shop: create manager', () => setDoc(doc(shopA.db, 'users/newmgr'), profile('newmgr', 'x4', 'manager', 'usr-a')));
@@ -129,6 +159,14 @@ await ok('admin: update any contract', () => setDoc(doc(admin.db, 'clients/cl-b'
 await ok('admin: create shop', () => setDoc(doc(admin.db, 'users/shopc'), profile('shopc', 'shopc', 'manager', 'shopc')));
 await ok('admin: create staff for shop B', () => setDoc(doc(admin.db, 'users/staffb'), profile('staffb', 'staffb', 'viewer', 'usr-b')));
 await denied('admin: delete himself', () => deleteDoc(doc(admin.db, `users/${admin.uid}`)));
+await ok('admin: new login for existing shop A', () =>
+  setDoc(doc(admin.db, `users/${shopA2.uid}`), profile(shopA2.uid, 'shopa2', 'manager', 'usr-a')));
+await ok('new shop A login: sees shop A contracts', async () => {
+  const s = await clientsOf(shopA2, 'usr-a');
+  if (s.size !== 2) throw new Error(`expected 2, got ${s.size}`);
+});
+await ok('new shop A login: may change them', () =>
+  setDoc(doc(shopA2.db, 'clients/cl-a'), contract('cl-a', 'usr-a', { totalRemaining: 50000 })));
 
 // Deleted staff loses access immediately
 await seed(`users/${gone.uid}`, profile(gone.uid, 'gone', 'viewer', 'usr-a'));

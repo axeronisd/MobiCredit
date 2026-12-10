@@ -49,33 +49,43 @@ service cloud.firestore {
       return isAdmin() || (hasProfile() && me().role == 'manager' && me().tenantId == tenantId);
     }
 
+    // Cashier of the shop: may only accept or cancel payments. Only the payment fields change,
+    // and the payment history never loses entries (a cancelled payment stays in it with a mark).
+    function isCashierPayment(tenantId) {
+      return hasProfile() && me().role == 'cashier' && me().tenantId == tenantId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payments', 'totalRemaining', 'paymentLog'])
+        && request.resource.data.paymentLog is list
+        && request.resource.data.paymentLog.size() >= resource.data.get('paymentLog', []).size();
+    }
+
     function isValidProfile(uid, data) {
       return data.id == uid
         && data.login is string && data.login.size() > 0 && data.login.size() <= 64
-        && data.role in ['admin', 'manager', 'viewer']
+        && data.role in ['admin', 'manager', 'viewer', 'cashier']
         && data.tenantId is string && data.tenantId.size() > 0 && data.tenantId.size() <= 128
         && data.createdAt is string;
     }
 
-    // Users (logins): admin manages everyone, a shop manages only its read-only staff.
+    // Users (logins): admin manages everyone, a shop manages only its staff (viewer, cashier).
     match /users/{userId} {
       allow read: if hasProfile()
         && (userId == request.auth.uid || isAdmin() || resource.data.tenantId == me().tenantId);
       allow create: if isValidId(userId) && isValidProfile(userId, request.resource.data)
         && (isAdmin()
-          || (request.resource.data.role == 'viewer' && canWriteTenant(request.resource.data.tenantId)));
+          || (request.resource.data.role in ['viewer', 'cashier'] && canWriteTenant(request.resource.data.tenantId)));
       allow update: if false;
       allow delete: if hasProfile() && userId != request.auth.uid
-        && (isAdmin() || (resource.data.role == 'viewer' && canWriteTenant(resource.data.tenantId)));
+        && (isAdmin() || (resource.data.role in ['viewer', 'cashier'] && canWriteTenant(resource.data.tenantId)));
     }
 
-    // Contracts: visible to everyone of the same shop (and admin), changeable only by shop owner and admin.
+    // Contracts: visible to everyone of the same shop (and admin), changeable by shop owner and admin;
+    // the cashier changes only payments.
     match /clients/{clientId} {
       allow read: if isAdmin() || (hasProfile() && resource.data.tenantId == me().tenantId);
       allow create: if isValidId(clientId) && isValidClientInstallment(request.resource.data)
         && canWriteTenant(request.resource.data.tenantId);
       allow update: if isValidId(clientId) && isValidClientInstallment(request.resource.data)
-        && canWriteTenant(resource.data.tenantId)
+        && (canWriteTenant(resource.data.tenantId) || isCashierPayment(resource.data.tenantId))
         && request.resource.data.tenantId == resource.data.tenantId;
       allow delete: if canWriteTenant(resource.data.tenantId);
     }
