@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { initializeApp, deleteApp, FirebaseOptions } from 'firebase/app';
-import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, Auth } from 'firebase/auth';
+import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, browserLocalPersistence, setPersistence, Auth } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import liveConfig from '../firebase-applet-config.json';
 
@@ -17,6 +17,8 @@ const withEmulator = (a: Auth) => {
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId); /* CRITICAL: The app will break without this line */
 export const auth = withEmulator(getAuth(app));
+// Keep sign-in across browser restarts and wait for it before observing auth state.
+export const authPersistenceReady = setPersistence(auth, browserLocalPersistence);
 if (useEmulators) connectFirestoreEmulator(db, '127.0.0.1', 8080);
 
 // Firebase Auth needs an email; each login maps to a fixed hidden address that never receives mail.
