@@ -41,7 +41,7 @@ import { applyPayment, undoPayment, lastUndoable, dueWithin, acceptedThisMonth, 
 import { printSchedule } from './print';
 import { collection, doc, setDoc, deleteDoc, onSnapshot, query, where, getDoc, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
-import { db, auth, handleFirestoreError, OperationType, createLogin, loginToEmail, authPassword } from './firebase';
+import { db, auth, authPersistenceReady, handleFirestoreError, OperationType, createLogin, loginToEmail, authPassword } from './firebase';
 
 // The old version kept users signed in with the password saved in the browser: take it once so the update
 // does not log anyone out (many never typed it again), then wipe every old copy of passwords and contracts.
@@ -114,6 +114,8 @@ export default function App() {
 
   // Authentication: Firebase Auth keeps the session, the profile users/{uid} gives role and shop
   const [authReady, setAuthReady] = useState(false);
+  const [profileLoadError, setProfileLoadError] = useState(false);
+  const [profileRetry, setProfileRetry] = useState(0);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const isAuthenticated = !!currentUser;
   const canEdit = currentUser?.role === 'admin' || currentUser?.role === 'manager';
@@ -144,38 +146,71 @@ export default function App() {
 
   // Installments state
   const [clients, setClients] = useState<ClientInstallment[]>([]);
+  const [usersLoaded, setUsersLoaded] = useState(false);
+  const [clientsLoaded, setClientsLoaded] = useState(false);
+  const [dataLoadError, setDataLoadError] = useState(false);
+  const [dataRetry, setDataRetry] = useState(0);
 
-  useEffect(() => onAuthStateChanged(auth, async (user) => {
-    if (!user) {
-      const old = oldSession?.signedIn ? oldSession : null;
-      oldSession = null;
-      if (old) {
-        try {
-          await signInWithLogin(old.login, old.password);
-          return; // the listener fires again with the signed-in user
-        } catch {
-          // saved password no longer valid: show the login form
+  useEffect(() => {
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    const startAuthObserver = () => {
+      if (!active) return;
+      unsubscribe = onAuthStateChanged(auth, async (user) => {
+        if (!user) {
+          const old = oldSession?.signedIn ? oldSession : null;
+          oldSession = null;
+          if (old) {
+            try {
+              await signInWithLogin(old.login, old.password);
+              return; // the listener fires again with the signed-in user
+            } catch {
+              // saved password no longer valid: show the login form
+            }
+          }
+          setCurrentUser(null);
+          setProfileLoadError(false);
+          setAuthReady(true);
+          return;
         }
-      }
-      setCurrentUser(null);
-      setAuthReady(true);
-      return;
-    }
-    let profile: UserAccount | null = null;
-    try {
-      const snap = await getDoc(doc(db, 'users', user.uid));
-      if (snap.exists()) profile = snap.data() as UserAccount;
-    } catch (e) {
-      console.error('Profile read failed', e);
-    }
-    if (profile?.tenantId) {
-      setCurrentUser(profile);
-    } else {
-      setLoginError('Доступ для этого логина отключён. Обратитесь к администратору.');
-      await signOut(auth);
-    }
-    setAuthReady(true);
-  }), []);
+
+        setAuthReady(false);
+        setProfileLoadError(false);
+        try {
+          const snap = await getDoc(doc(db, 'users', user.uid));
+          if (!active) return;
+          if (snap.exists()) {
+            const profile = snap.data() as UserAccount;
+            if (profile.tenantId) {
+              setCurrentUser(profile);
+              setAuthReady(true);
+              return;
+            }
+          }
+
+          // A confirmed missing/disabled profile is different from a temporary read failure.
+          setCurrentUser(null);
+          setLoginError('Доступ для этого логина отключён. Обратитесь к администратору.');
+          await signOut(auth);
+        } catch (e) {
+          if (!active) return;
+          console.error('Profile read failed; keeping the Firebase session:', e);
+          setProfileLoadError(true);
+        } finally {
+          if (active) setAuthReady(true);
+        }
+      });
+    };
+
+    void authPersistenceReady
+      .catch((error) => console.warn('Could not set browser-local auth persistence:', error))
+      .finally(startAuthObserver);
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [profileRetry]);
 
   // Sync users and clients with Firestore: admin sees everything, others only their shop (rules enforce the same)
   useEffect(() => {
@@ -184,29 +219,36 @@ export default function App() {
       setClients([]);
       return;
     }
+    setUsersLoaded(false);
+    setClientsLoaded(false);
+    setDataLoadError(false);
     const scoped = (name: string) => currentUser.role === 'admin'
       ? collection(db, name)
       : query(collection(db, name), where('tenantId', '==', currentUser.tenantId));
 
-    const unsubscribeUsers = onSnapshot(scoped('users'), (snapshot) => {
+    const unsubscribeUsers = onSnapshot(scoped('users'), { includeMetadataChanges: true }, (snapshot) => {
       setUsers(snapshot.docs.map((d) => d.data() as UserAccount));
+      setUsersLoaded(!snapshot.metadata.fromCache);
     }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'users');
+      console.error('Users subscription failed:', error);
+      setDataLoadError(true);
     });
 
-    const unsubscribeClients = onSnapshot(scoped('clients'), (snapshot) => {
+    const unsubscribeClients = onSnapshot(scoped('clients'), { includeMetadataChanges: true }, (snapshot) => {
       const clientsList = snapshot.docs.map((d) => d.data() as ClientInstallment);
       clientsList.sort((a, b) => b.id.localeCompare(a.id));
       setClients(clientsList);
+      setClientsLoaded(!snapshot.metadata.fromCache);
     }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'clients');
+      console.error('Clients subscription failed:', error);
+      setDataLoadError(true);
     });
 
     return () => {
       unsubscribeUsers();
       unsubscribeClients();
     };
-  }, [currentUser]);
+  }, [currentUser, dataRetry]);
 
   const shopLogin = (tenantId?: string) => users.find((u) => !isStaffRole(u.role) && tenantOf(u) === tenantId)?.login;
   // One entry per shop, even when a shop got a second login after a forgotten password
@@ -1099,6 +1141,14 @@ export default function App() {
       <main className="flex-1 flex flex-col">
         {!authReady ? (
           <div className="flex-1" />
+        ) : profileLoadError ? (
+          <div className="flex-1 flex items-center justify-center p-4 bg-stone-50">
+            <div className="max-w-md bg-white p-6 rounded-2xl border border-amber-200 shadow-sm text-center">
+              <h2 className="font-bold text-stone-900">Не удалось загрузить профиль</h2>
+              <p className="text-sm text-stone-600 mt-2">Сессия сохранена. Проверьте соединение и повторите загрузку, пароль вводить заново не нужно.</p>
+              <button type="button" onClick={() => { setAuthReady(false); setProfileRetry((n) => n + 1); }} className="mt-4 px-4 py-2 bg-stone-900 text-white rounded-lg text-sm font-semibold">Повторить</button>
+            </div>
+          </div>
         ) : !isAuthenticated ? (
           /* LOGIN SCREEN: PURE MINIMALIST WITH DUAL PASSWORD & USERNAME FLOW */
           <div className="flex-1 flex flex-col items-center justify-center p-4 bg-stone-50">
@@ -1209,6 +1259,16 @@ export default function App() {
               </motion.div>
             </div>
           </div>
+        ) : dataLoadError ? (
+          <div className="flex-1 flex items-center justify-center p-4">
+            <div className="max-w-md bg-white p-6 rounded-2xl border border-amber-200 shadow-sm text-center">
+              <h2 className="font-bold text-stone-900">Не удалось загрузить данные</h2>
+              <p className="text-sm text-stone-600 mt-2">Проверьте соединение и повторите загрузку. Пока данные не получены, суммы и количество не показываются как нули.</p>
+              <button type="button" onClick={() => { setUsersLoaded(false); setClientsLoaded(false); setDataRetry((n) => n + 1); }} className="mt-4 px-4 py-2 bg-stone-900 text-white rounded-lg text-sm font-semibold">Повторить</button>
+            </div>
+          </div>
+        ) : !(usersLoaded && clientsLoaded) ? (
+          <div className="flex-1 flex items-center justify-center p-4 text-sm text-stone-500">Загружаем данные с сервера…</div>
         ) : activeTab === 'users' ? (
           /* ADMIN USER ACCOUNTS MANAGEMENT WORKSPACE */
           <div className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 flex flex-col gap-5">
