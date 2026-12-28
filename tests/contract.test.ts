@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyPayment, undoPayment, lastUndoable, dueWithin, acceptedThisMonth, sortClients, reminderText, waNumber, addMonths, splitSum, makeSchedule, markupFor, editContract } from '../src/contract.ts';
 import { scheduleHtml } from '../src/print.ts';
 import type { ClientInstallment } from '../src/types.ts';
-import { paymentsReport, contractStatus, contractTotal, fmt } from '../src/report.ts';
+import { paymentsReport, contractStatus, contractTotal, balanceProblems, fmt } from '../src/report.ts';
 
 const today = new Date(2026, 11, 10, 15, 30); // 10.12.2026
 const pay = (date: string, amount: number, status: 'paid' | 'pending' = 'pending') => ({ id: date, date, amount, status });
@@ -140,5 +140,11 @@ assert.equal(edited(old as ClientInstallment, { months: 6 }).totalRemaining, 210
 const rounded = { ...c, phonePrice: 85000, markupPercent: 11.8, totalRemaining: 95000, payments: makeSchedule(95000, 5, today) }; // 85 000 + 10 000, nothing paid
 assert.deepEqual([edited(rounded, { phonePrice: 90000 }).totalRemaining, open(edited(rounded, { phonePrice: 90000 }))], [100620, 100620]);
 assert.equal(edited(applyPayment(rounded, 5000, 'kassa', today), { phonePrice: 90000 }).totalRemaining, 95620);
+
+// Check of the live base: silent on correct contracts, speaks up when the sums do not follow
+for (const good of [c, p1, p2, u2, u1, both, dearer, longer, shorter, moved, applyPayment(dearer, 5000, 'kassa', today), edited(p1, { phonePrice: 25000 }), rounded, applyPayment(rounded, 5000, 'kassa', today), old as ClientInstallment, done]) assert.deepEqual(balanceProblems(good), []);
+assert.equal(balanceProblems({ ...p1, totalRemaining: 24000, payments: [p1.payments[0], pay('10.12.2026', 12000), pay('01.01.2027', 12000)] }).length, 1); // the old "resave" bug
+assert.equal(balanceProblems({ ...c, totalRemaining: 35000 }).length, 1);
+assert.equal(balanceProblems({ ...p2, totalRemaining: 21000, payments: p1.payments }).length, 1); // a payment is in the history but not in the remaining sum
 
 console.log('contract: all checks passed');

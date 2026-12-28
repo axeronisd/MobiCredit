@@ -121,6 +121,30 @@ export function paymentsReport(clients: ClientInstallment[], shopName: (tenantId
   return toCsv([head, ...rows]);
 }
 
+// Where the remaining sum does not follow from the schedule and the payment history. Only reads, changes nothing.
+// A payment fully overwritten by another device leaves no trace here: only the shop's own cash records show it.
+export function balanceProblems(c: ClientInstallment): string[] {
+  const problems: string[] = [];
+  const som = (n: number) => `${n.toLocaleString('ru-RU')} сом`;
+  const pending = c.payments.filter((p) => p.status === 'pending').reduce((s, p) => s + p.amount, 0);
+  if (Math.abs(pending - c.totalRemaining) >= 1) problems.push(`Неоплаченные платежи в графике ${som(pending)}, а остаток ${som(c.totalRemaining)}`);
+
+  // Holds after an honest change of price or term too: such a change moves the total and the remaining sum together
+  const counted = contractTotal(c) - c.totalRemaining;
+  const taken = paidByHistory(c);
+  if (taken - counted > roundingOf(c)) problems.push(`По истории внесено ${som(taken)}, а в остатке учтено только ${som(counted)}`);
+  return problems;
+}
+
+export function balanceReport(clients: ClientInstallment[], shopName: (tenantId?: string) => string) {
+  const head = ['Магазин', 'Дата договора', 'Фамилия', 'Имя', 'Модель телефона', 'Сумма договора, сом', 'Остаток сейчас, сом', 'Что не сходится'];
+  const rows = clients.flatMap((c) => balanceProblems(c).map((why) => [
+    shopName(c.tenantId), c.createdAt ? fmt(new Date(c.createdAt)) : '', c.lastName, c.firstName, c.phoneModel,
+    contractTotal(c), c.totalRemaining, why,
+  ]));
+  return toCsv([head, ...rows]);
+}
+
 export function downloadCsv(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');

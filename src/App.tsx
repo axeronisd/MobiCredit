@@ -35,7 +35,7 @@ import {
   ArrowDownUp
 } from 'lucide-react';
 import { ClientInstallment, Payment, UserAccount } from './types';
-import { contractsReport, scheduleReport, paymentsReport, contractStatus, contractTotal, paidSum, downloadCsv, parseDot, fmt } from './report';
+import { contractsReport, scheduleReport, paymentsReport, contractStatus, contractTotal, paidSum, balanceProblems, balanceReport, downloadCsv, parseDot, fmt } from './report';
 import { applyPayment, undoPayment, lastUndoable, addMonths, makeSchedule, markupFor, editContract, dueWithin, acceptedThisMonth, sortClients, SORT_LABEL, SortMode, reminderText, waNumber } from './contract';
 import { printSchedule } from './print';
 import { collection, doc, setDoc, deleteDoc, onSnapshot, query, where, getDoc, getDocs } from 'firebase/firestore';
@@ -933,6 +933,16 @@ export default function App() {
     downloadCsv(`MobiCredit-${kind === 'debtors' ? 'должники' : 'договоры'}-${stamp}.csv`, contractsReport(list, shopName, today));
   };
 
+  // Looks for contracts whose sums do not add up. All of them, whatever period is chosen; the file stays on this device.
+  const checkBalances = () => {
+    const all = clients.filter((c) => currentUser?.role !== 'admin' || selectedTenantFilter === 'all' || c.tenantId === selectedTenantFilter);
+    const bad = all.filter((c) => balanceProblems(c).length > 0);
+    if (bad.length) downloadCsv(`MobiCredit-проверка-остатков-${new Date().toISOString().slice(0, 10)}.csv`, balanceReport(bad, (id) => shopLogin(id) || ''));
+    alert(bad.length
+      ? `Проверено договоров: ${all.length}. Не сходится: ${bad.length}. Список скачан файлом, сайт ничего не менял.`
+      : `Проверено договоров: ${all.length}. Остатки сходятся с графиком и историей платежей.`);
+  };
+
   // 2. Search query filter applied on the isolated/active tenant dataset
   const filteredClients = useMemo(() => {
     const today = new Date();
@@ -1765,6 +1775,9 @@ export default function App() {
                   <button type="button" onClick={() => downloadReport('payments')} className="px-3 py-1.5 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg font-bold text-stone-700 cursor-pointer" id="btn_report_payments">
                     Принятые платежи
                   </button>
+                  {canEdit && <button type="button" onClick={checkBalances} className="px-3 py-1.5 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg font-bold text-stone-700 cursor-pointer" id="btn_check_balances">
+                    Проверка остатков
+                  </button>}
                 </div>
                 <span className="text-[10px] text-stone-400">Учитывает выбранный период{currentUser?.role === 'admin' ? ' и магазин' : ''}</span>
               </div>
