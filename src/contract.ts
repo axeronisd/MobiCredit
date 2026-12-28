@@ -1,15 +1,93 @@
 import type { ClientInstallment, Payment, PaymentLogEntry } from './types';
-import { contractStatus, parseDot, fmt } from './report.ts';
+import { contractStatus, contractTotal, paidSum, parseDot, fmt } from './report.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const som = (n: number) => `${n.toLocaleString('ru-RU')} сом`;
 
+// Same day every month; a short month takes its last day, the next one goes back to the original day.
+export function addMonths(from: Date, n: number, day = from.getDate()) {
+  const lastDay = new Date(from.getFullYear(), from.getMonth() + n + 1, 0).getDate();
+  return new Date(from.getFullYear(), from.getMonth() + n, Math.min(day, lastDay));
+}
+
+// Equal parts in whole som; the last one takes the rest, so the parts always add up to the sum.
+export function splitSum(sum: number, parts: number) {
+  const each = Math.min(Math.round(sum / parts), Math.floor(sum / (parts - 1))); // the last part never goes below zero
+  return Array.from({ length: parts }, (_, i) => (i < parts - 1 ? each : sum - each * (parts - 1)));
+}
+
+// Schedule of a new contract signed on `from`: the first payment is a month later.
+export const makeSchedule = (total: number, months: number, from: Date): Payment[] =>
+  splitSum(total, months).map((amount, i) => ({
+    id: `p-gen-${from.getTime()}-${i}`,
+    date: fmt(addMonths(from, i + 1)),
+    amount,
+    status: 'pending',
+  }));
+
+// A contract stores the percent, not the sum: take the shortest percent that gives exactly this sum back.
+export function markupFor(price: number, total: number) {
+  const exact = (total / price - 1) * 100;
+  for (let digits = 1; digits <= 8; digits++) {
+    const markupPercent = Number(exact.toFixed(digits));
+    if (contractTotal({ phonePrice: price, markupPercent }) === total) return markupPercent;
+  }
+  return exact;
+}
+
+export interface ContractTerms {
+  phonePrice: number;
+  markupPercent: number;
+  months: number;
+  firstDate: string; // дд.мм.гггг
+}
+
+// Change the terms of a contract. What the client has paid stays: closed payments and the history are not touched,
+// only the rest is recounted and split between the open payments. Returns a text when the terms cannot be applied.
+export function editContract(c: ClientInstallment, t: ContractTerms): ClientInstallment | string {
+  const totalRemaining = contractTotal(t) === contractTotal(c) ? c.totalRemaining : contractTotal(t) - paidSum(c);
+  if (totalRemaining < 0) {
+    return `Клиент уже внёс ${som(paidSum(c))}, это больше новой суммы договора ${som(contractTotal(t))}.`;
+  }
+  const rows = c.payments;
+  const closed = rows.filter((p) => p.status === 'paid').length;
+  if (totalRemaining > 0 && t.months <= closed) {
+    return `Уже закрыто платежей: ${closed}. Чтобы осталось куда вписать остаток ${som(totalRemaining)}, срок должен быть не меньше ${closed + 1} мес.`;
+  }
+
+  const sameSums = totalRemaining === c.totalRemaining && t.months === rows.length;
+  const sums = sameSums
+    ? rows.filter((p) => p.status === 'pending').map((p) => p.amount)
+    : totalRemaining > 0 ? splitSum(totalRemaining, t.months - closed) : [];
+
+  const last = rows.length ? parseDot(rows[rows.length - 1].date) : null;
+  // Added months go on from the last payment; if it stands on the end of a month, the day is the one of longer months
+  const day = last && (addMonths(last, 0, 31).getDate() === last.getDate()
+    ? Math.max(...rows.map((p) => parseDot(p.date).getDate())) : last.getDate());
+  const dateOf = (i: number) =>
+    !last || !day || parseDot(t.firstDate).getTime() !== parseDot(rows[0].date).getTime() ? fmt(addMonths(parseDot(t.firstDate), i))
+      : i < rows.length ? rows[i].date : fmt(addMonths(last, i - rows.length + 1, day));
+
+  const payments: Payment[] = [];
+  rows.forEach((p, i) => {
+    if (p.status === 'paid') payments.push(p);
+    else if (sums.length) payments.push({ ...p, date: dateOf(i), amount: sums.shift()! });
+  });
+  while (sums.length) {
+    const i = payments.length;
+    payments.push({ id: `p-add-${i}`, date: dateOf(i), amount: sums.shift()!, status: 'pending' });
+  }
+  return { ...c, phonePrice: t.phonePrice, markupPercent: t.markupPercent, totalRemaining, payments };
+}
+
 // Compact fingerprint of a schedule: undo is allowed only while the schedule is exactly as the payment left it.
 export const scheduleKey = (payments: Payment[]) => payments.map((p) => `${p.date}:${p.amount}:${p.status}`).join('|');
 
 // Accept a payment: close the nearest pending payments, shrink a partly paid one, and write it to the history.
-export function applyPayment(c: ClientInstallment, amount: number, by: string, now: Date): ClientInstallment {
+// A payment whose id is already in the history is never written twice: the contract comes back as it is.
+export function applyPayment(c: ClientInstallment, amount: number, by: string, now: Date, id = `pay-${now.getTime()}`): ClientInstallment {
+  if (c.paymentLog?.some((e) => e.id === id)) return c;
   let left = amount;
   const payments = c.payments.map((p) => {
     if (p.status !== 'pending' || left <= 0) return p;
@@ -23,7 +101,7 @@ export function applyPayment(c: ClientInstallment, amount: number, by: string, n
   });
   const totalRemaining = Math.max(0, c.totalRemaining - amount);
   const entry: PaymentLogEntry = {
-    id: `pay-${now.getTime()}`,
+    id,
     at: now.toISOString(),
     amount,
     by,
