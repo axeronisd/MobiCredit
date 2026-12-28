@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { initializeApp, deleteApp, FirebaseOptions } from 'firebase/app';
-import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, browserLocalPersistence, setPersistence, Auth } from 'firebase/auth';
+import { initializeAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, browserLocalPersistence, indexedDBLocalPersistence, inMemoryPersistence, Auth } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import liveConfig from '../firebase-applet-config.json';
 
@@ -16,9 +16,9 @@ const withEmulator = (a: Auth) => {
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId); /* CRITICAL: The app will break without this line */
-export const auth = withEmulator(getAuth(app));
-// Keep sign-in across browser restarts and wait for it before observing auth state.
-export const authPersistenceReady = setPersistence(auth, browserLocalPersistence);
+// Not getAuth(): on phones it makes every start wait for Google's popup sign-in scripts, which this app never uses.
+// Sign-in is kept in localStorage; IndexedDB is listed only to pick up sessions saved there before.
+export const auth = withEmulator(initializeAuth(app, { persistence: [browserLocalPersistence, indexedDBLocalPersistence] }));
 if (useEmulators) connectFirestoreEmulator(db, '127.0.0.1', 8080);
 
 // Firebase Auth needs an email; each login maps to a fixed hidden address that never receives mail.
@@ -38,7 +38,7 @@ export const authPassword = (password: string) => `mc-${password}`;
 export async function createLogin(login: string, password: string): Promise<string> {
   const tmp = initializeApp(firebaseConfig, `create-${Date.now()}`);
   try {
-    const tmpAuth = withEmulator(getAuth(tmp));
+    const tmpAuth = withEmulator(initializeAuth(tmp, { persistence: inMemoryPersistence }));
     const email = loginToEmail(login);
     try {
       return (await createUserWithEmailAndPassword(tmpAuth, email, authPassword(password))).user.uid;

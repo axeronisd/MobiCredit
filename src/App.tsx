@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { 
   Eye, 
   EyeOff, 
@@ -41,7 +40,7 @@ import { applyPayment, undoPayment, lastUndoable, dueWithin, acceptedThisMonth, 
 import { printSchedule } from './print';
 import { collection, doc, setDoc, deleteDoc, onSnapshot, query, where, getDoc, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
-import { db, auth, authPersistenceReady, handleFirestoreError, OperationType, createLogin, loginToEmail, authPassword } from './firebase';
+import { db, auth, handleFirestoreError, OperationType, createLogin, loginToEmail, authPassword } from './firebase';
 
 // The old version kept users signed in with the password saved in the browser: take it once so the update
 // does not log anyone out (many never typed it again), then wipe every old copy of passwords and contracts.
@@ -153,62 +152,54 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    let unsubscribe: (() => void) | undefined;
-    const startAuthObserver = () => {
-      if (!active) return;
-      unsubscribe = onAuthStateChanged(auth, async (user) => {
-        if (!user) {
-          const old = oldSession?.signedIn ? oldSession : null;
-          oldSession = null;
-          if (old) {
-            try {
-              await signInWithLogin(old.login, old.password);
-              return; // the listener fires again with the signed-in user
-            } catch {
-              // saved password no longer valid: show the login form
-            }
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        const old = oldSession?.signedIn ? oldSession : null;
+        oldSession = null;
+        if (old) {
+          try {
+            await signInWithLogin(old.login, old.password);
+            return; // the listener fires again with the signed-in user
+          } catch {
+            // saved password no longer valid: show the login form
           }
-          setCurrentUser(null);
-          setProfileLoadError(false);
-          setAuthReady(true);
-          return;
         }
-
-        setAuthReady(false);
+        setCurrentUser(null);
         setProfileLoadError(false);
-        try {
-          const snap = await getDoc(doc(db, 'users', user.uid));
-          if (!active) return;
-          if (snap.exists()) {
-            const profile = snap.data() as UserAccount;
-            if (profile.tenantId) {
-              setCurrentUser(profile);
-              setAuthReady(true);
-              return;
-            }
+        setAuthReady(true);
+        return;
+      }
+
+      setAuthReady(false);
+      setProfileLoadError(false);
+      try {
+        const snap = await getDoc(doc(db, 'users', user.uid));
+        if (!active) return;
+        if (snap.exists()) {
+          const profile = snap.data() as UserAccount;
+          if (profile.tenantId) {
+            setCurrentUser(profile);
+            setAuthReady(true);
+            return;
           }
-
-          // A confirmed missing/disabled profile is different from a temporary read failure.
-          setCurrentUser(null);
-          setLoginError('Доступ для этого логина отключён. Обратитесь к администратору.');
-          await signOut(auth);
-        } catch (e) {
-          if (!active) return;
-          console.error('Profile read failed; keeping the Firebase session:', e);
-          setProfileLoadError(true);
-        } finally {
-          if (active) setAuthReady(true);
         }
-      });
-    };
 
-    void authPersistenceReady
-      .catch((error) => console.warn('Could not set browser-local auth persistence:', error))
-      .finally(startAuthObserver);
+        // A confirmed missing/disabled profile is different from a temporary read failure.
+        setCurrentUser(null);
+        setLoginError('Доступ для этого логина отключён. Обратитесь к администратору.');
+        await signOut(auth);
+      } catch (e) {
+        if (!active) return;
+        console.error('Profile read failed; keeping the Firebase session:', e);
+        setProfileLoadError(true);
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    });
 
     return () => {
       active = false;
-      unsubscribe?.();
+      unsubscribe();
     };
   }, [profileRetry]);
 
@@ -1154,11 +1145,8 @@ export default function App() {
           <div className="flex-1 flex flex-col items-center justify-center p-4 bg-stone-50">
             <div className="w-full max-w-[350px]">
               
-              <motion.div
-                initial={{ opacity: 0, scale: 0.98, y: 8 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ duration: 0.3 }}
-                className="bg-white rounded-2xl border border-stone-200/50 p-6 md:p-8 shadow-[0_4px_24px_rgba(0,0,0,0.02)]"
+              <div
+                className="animate-[enter_.3s_ease-out] [--enter-y:8px] [--enter-scale:.98] bg-white rounded-2xl border border-stone-200/50 p-6 md:p-8 shadow-[0_4px_24px_rgba(0,0,0,0.02)]"
                 id="login_card"
               >
                 <div className="mb-6">
@@ -1256,7 +1244,7 @@ export default function App() {
 
 
 
-              </motion.div>
+              </div>
             </div>
           </div>
         ) : dataLoadError ? (
@@ -1972,7 +1960,7 @@ export default function App() {
                               window.scrollTo({ top: 0, behavior: 'instant' });
                             }
                           }}
-                          className={`p-4 rounded-xl border text-left cursor-pointer transition-all duration-150 relative overflow-hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+                          className={`[content-visibility:auto] [contain-intrinsic-size:auto_200px] p-4 rounded-xl border text-left cursor-pointer transition-all duration-150 relative overflow-hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
                             isSelected 
                               ? 'bg-stone-900 text-stone-50 border-stone-900 shadow-md ring-2 ring-stone-900/10' 
                               : 'bg-white text-stone-950 border-stone-200 hover:border-stone-300 shadow-[0_1px_2px_rgba(0,0,0,0.015)]'
@@ -2074,11 +2062,8 @@ export default function App() {
               {/* Client Detail & Installment Schedule Panel. Omit/Hide on mobile if selectedClient is NULL */}
               <div className={`lg:col-span-6 ${!selectedClient ? 'hidden lg:block' : 'block'}`}>
                 {selectedClient ? (
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="bg-white rounded-2xl border border-stone-200/80 p-4 sm:p-6 space-y-5 shadow-sm"
+                  <div
+                    className="animate-[enter_.2s_ease-out] bg-white rounded-2xl border border-stone-200/80 p-4 sm:p-6 space-y-5 shadow-sm"
                     id="client_details_view"
                   >
                     {/* Back to list button on MOBILE layout only */}
@@ -2426,7 +2411,7 @@ export default function App() {
                       );
                     })()}
 
-                  </motion.div>
+                  </div>
                 ) : (
                   <div className="bg-white rounded-2xl border border-stone-200/80 p-8 text-center text-stone-400 text-xs flex flex-col items-center justify-center gap-3 h-[300px] shadow-xs">
                     <div className="w-10 h-10 rounded-xl bg-stone-50 border border-stone-100 flex items-center justify-center">
@@ -2458,10 +2443,8 @@ export default function App() {
       {/* NEW CLIENT MODAL DRAWER - ON DEMAND */}
       {editingClient && (
         <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            className="bg-white rounded-2xl w-full max-w-md p-5 sm:p-7 space-y-4 shadow-2xl relative max-h-[92vh] overflow-y-auto border border-stone-200"
+          <div
+            className="animate-[enter_.3s_ease-out] [--enter-scale:.96] bg-white rounded-2xl w-full max-w-md p-5 sm:p-7 space-y-4 shadow-2xl relative max-h-[92vh] overflow-y-auto border border-stone-200"
           >
             <div className="flex justify-between items-start">
               <div>
@@ -2545,17 +2528,15 @@ export default function App() {
                 </button>
               </div>
             </form>
-          </motion.div>
+          </div>
         </div>
       )}
 
       {/* NEW CLIENT MODAL DRAWER - ON DEMAND */}
       {isAddModalOpen && (
         <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            className="bg-white rounded-2xl w-full max-w-md p-5 sm:p-7 space-y-4 shadow-2xl relative max-h-[92vh] overflow-y-auto"
+          <div
+            className="animate-[enter_.3s_ease-out] [--enter-scale:.96] bg-white rounded-2xl w-full max-w-md p-5 sm:p-7 space-y-4 shadow-2xl relative max-h-[92vh] overflow-y-auto"
             id="add_client_modal"
           >
             <div className="flex justify-between items-start border-b border-stone-100 pb-3">
@@ -2881,7 +2862,7 @@ export default function App() {
               </div>
 
             </form>
-          </motion.div>
+          </div>
         </div>
       )}
 
