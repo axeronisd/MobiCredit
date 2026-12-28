@@ -49,13 +49,48 @@ service cloud.firestore {
       return isAdmin() || (hasProfile() && me().role == 'manager' && me().tenantId == tenantId);
     }
 
-    // Cashier of the shop: may only accept or cancel payments. Only the payment fields change,
-    // and the payment history never loses entries (a cancelled payment stays in it with a mark).
+    function logBefore() {
+      return resource.data.get('paymentLog', []);
+    }
+
+    function logAfter() {
+      return request.resource.data.get('paymentLog', []);
+    }
+
+    // One new payment at the end of the history, counted from the sum and the schedule that are in the base right now.
+    // A page opened before somebody else's change knows older ones, so it is refused.
+    function addsPayment() {
+      return logAfter().size() == logBefore().size() + 1
+        && (logBefore().size() == 0 || logAfter()[0:logBefore().size()] == logBefore())
+        && !('cancelledAt' in logAfter()[logBefore().size()])
+        && logAfter()[logBefore().size()].amount > 0
+        && logAfter()[logBefore().size()].before.totalRemaining == resource.data.totalRemaining
+        && logAfter()[logBefore().size()].before.payments == resource.data.payments
+        && logAfter()[logBefore().size()].remainingAfter == request.resource.data.totalRemaining
+        && logAfter()[logBefore().size()].remainingAfter == resource.data.totalRemaining - logAfter()[logBefore().size()].amount;
+    }
+
+    // One payment got its "cancelled" mark and the remaining sum went back to what it was before that payment.
+    function cancelsPayment() {
+      return logAfter().size() == logBefore().size()
+        && logAfter().removeAll(logBefore()).size() == 1
+        && logBefore().removeAll(logAfter()).size() == 1
+        && !('cancelledAt' in logBefore().removeAll(logAfter())[0])
+        && logAfter().removeAll(logBefore())[0].diff(logBefore().removeAll(logAfter())[0]).affectedKeys().hasOnly(['cancelledAt', 'cancelledBy'])
+        && request.resource.data.totalRemaining == logBefore().removeAll(logAfter())[0].before.totalRemaining;
+    }
+
+    // Accepted payments of a contract cannot be erased or rewritten, by the shop owner and admin too
+    // (they can still delete the whole contract).
+    function keepsHistory() {
+      return logAfter() == logBefore() || addsPayment() || cancelsPayment();
+    }
+
+    // Cashier of the shop: may only accept or cancel payments, only the payment fields change.
     function isCashierPayment(tenantId) {
       return hasProfile() && me().role == 'cashier' && me().tenantId == tenantId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payments', 'totalRemaining', 'paymentLog'])
-        && request.resource.data.paymentLog is list
-        && request.resource.data.paymentLog.size() >= resource.data.get('paymentLog', []).size();
+        && (addsPayment() || cancelsPayment());
     }
 
     function isValidProfile(uid, data) {
@@ -85,7 +120,7 @@ service cloud.firestore {
       allow create: if isValidId(clientId) && isValidClientInstallment(request.resource.data)
         && canWriteTenant(request.resource.data.tenantId);
       allow update: if isValidId(clientId) && isValidClientInstallment(request.resource.data)
-        && (canWriteTenant(resource.data.tenantId) || isCashierPayment(resource.data.tenantId))
+        && ((canWriteTenant(resource.data.tenantId) && keepsHistory()) || isCashierPayment(resource.data.tenantId))
         && request.resource.data.tenantId == resource.data.tenantId;
       allow delete: if canWriteTenant(resource.data.tenantId);
     }
