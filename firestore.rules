@@ -49,6 +49,14 @@ service cloud.firestore {
       return isAdmin() || (hasProfile() && me().role == 'manager' && me().tenantId == tenantId);
     }
 
+    // Subscription. No tenants document = the shop opened before it and is free forever.
+    // When the time ends new contracts and new payments stop; contracts, history, changes and cancelling stay.
+    function shopIsOpen(tenantId) {
+      return !exists(/databases/$(database)/documents/tenants/$(tenantId))
+        || get(/databases/$(database)/documents/tenants/$(tenantId)).data.plan == 'free'
+        || get(/databases/$(database)/documents/tenants/$(tenantId)).data.openUntil > request.time;
+    }
+
     function logBefore() {
       return resource.data.get('paymentLog', []);
     }
@@ -113,15 +121,43 @@ service cloud.firestore {
         && (isAdmin() || (resource.data.role in ['viewer', 'cashier'] && canWriteTenant(resource.data.tenantId)));
     }
 
+    // Shops that registered themselves. Created only by the server (api/index.ts); the admin may prolong them by hand.
+    // Its other collections (trials, limits, logins) are closed by the safety net above.
+    match /tenants/{tenantId} {
+      allow read: if hasProfile() && (isAdmin() || me().tenantId == tenantId);
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['plan', 'paidUntil', 'openUntil', 'changedAt', 'changedBy'])
+        && request.resource.data.plan in ['trial', 'paid', 'free']
+        && request.resource.data.paidUntil is timestamp && request.resource.data.openUntil is timestamp
+        && request.resource.data.openUntil >= request.resource.data.paidUntil
+        && request.resource.data.changedAt == request.time && request.resource.data.changedBy == me().login;
+    }
+
+    // Payments for the subscription: written by the server, seen by the shop owner and the admin.
+    match /billing/{billId} {
+      allow read: if isAdmin() || (hasProfile() && me().role == 'manager' && resource.data.tenantId == me().tenantId);
+    }
+
+    // Registration: open or not, free days, spare days after a paid term. Changed by the admin without a release.
+    match /settings/signup {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['open', 'trialDays', 'graceDays'])
+        && request.resource.data.open is bool
+        && request.resource.data.trialDays is int && request.resource.data.trialDays >= 0 && request.resource.data.trialDays <= 90
+        && request.resource.data.graceDays is int && request.resource.data.graceDays >= 0 && request.resource.data.graceDays <= 30;
+    }
+
     // Contracts: visible to everyone of the same shop (and admin), changeable by shop owner and admin;
     // the cashier changes only payments.
     match /clients/{clientId} {
       allow read: if isAdmin() || (hasProfile() && resource.data.tenantId == me().tenantId);
       allow create: if isValidId(clientId) && isValidClientInstallment(request.resource.data)
-        && canWriteTenant(request.resource.data.tenantId);
+        && canWriteTenant(request.resource.data.tenantId) && shopIsOpen(request.resource.data.tenantId);
       allow update: if isValidId(clientId) && isValidClientInstallment(request.resource.data)
         && ((canWriteTenant(resource.data.tenantId) && keepsHistory()) || isCashierPayment(resource.data.tenantId))
-        && request.resource.data.tenantId == resource.data.tenantId;
+        && request.resource.data.tenantId == resource.data.tenantId
+        && (logAfter().size() <= logBefore().size() || shopIsOpen(resource.data.tenantId));
       allow delete: if canWriteTenant(resource.data.tenantId);
     }
 
