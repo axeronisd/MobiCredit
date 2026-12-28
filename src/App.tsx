@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { 
   Eye, 
   EyeOff, 
@@ -36,12 +35,12 @@ import {
   ArrowDownUp
 } from 'lucide-react';
 import { ClientInstallment, Payment, UserAccount } from './types';
-import { contractsReport, scheduleReport, paymentsReport, contractStatus, downloadCsv, parseDot } from './report';
-import { applyPayment, undoPayment, lastUndoable, dueWithin, acceptedThisMonth, sortClients, SORT_LABEL, SortMode, reminderText, waNumber } from './contract';
+import { contractsReport, scheduleReport, paymentsReport, contractStatus, contractTotal, paidSum, balanceProblems, balanceReport, downloadCsv, parseDot, fmt } from './report';
+import { applyPayment, undoPayment, lastUndoable, addMonths, makeSchedule, markupFor, editContract, dueWithin, acceptedThisMonth, sortClients, SORT_LABEL, SortMode, reminderText, waNumber } from './contract';
 import { printSchedule } from './print';
 import { collection, doc, setDoc, deleteDoc, onSnapshot, query, where, getDoc, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
-import { db, auth, authPersistenceReady, handleFirestoreError, OperationType, createLogin, loginToEmail, authPassword } from './firebase';
+import { db, auth, handleFirestoreError, OperationType, changeContract, SaveError, createLogin, loginToEmail, authPassword } from './firebase';
 
 // The old version kept users signed in with the password saved in the browser: take it once so the update
 // does not log anyone out (many never typed it again), then wipe every old copy of passwords and contracts.
@@ -53,6 +52,9 @@ let oldSession: { login: string; password: string; signedIn: boolean } | null = 
 if (!oldSession.login || !oldSession.password) oldSession = null;
 ['installments-users-v1', 'installments-saved-password', 'clients-database-v2', 'isLoggedIn', 'installments-current-user']
   .forEach((k) => localStorage.removeItem(k));
+
+const paidText = (amount: number, remaining: number) =>
+  `Сумма ${amount.toLocaleString()} сом успешно списана с остатка. Осталось ${remaining.toLocaleString()} сом`;
 
 // Shop (cabinet) a user belongs to; old not-yet-moved records used their own id as the shop id.
 const tenantOf = (u: UserAccount) => u.tenantId || u.id;
@@ -148,67 +150,60 @@ export default function App() {
   const [clients, setClients] = useState<ClientInstallment[]>([]);
   const [usersLoaded, setUsersLoaded] = useState(false);
   const [clientsLoaded, setClientsLoaded] = useState(false);
+  const [serverLost, setServerLost] = useState(false);
   const [dataLoadError, setDataLoadError] = useState(false);
   const [dataRetry, setDataRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
-    let unsubscribe: (() => void) | undefined;
-    const startAuthObserver = () => {
-      if (!active) return;
-      unsubscribe = onAuthStateChanged(auth, async (user) => {
-        if (!user) {
-          const old = oldSession?.signedIn ? oldSession : null;
-          oldSession = null;
-          if (old) {
-            try {
-              await signInWithLogin(old.login, old.password);
-              return; // the listener fires again with the signed-in user
-            } catch {
-              // saved password no longer valid: show the login form
-            }
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        const old = oldSession?.signedIn ? oldSession : null;
+        oldSession = null;
+        if (old) {
+          try {
+            await signInWithLogin(old.login, old.password);
+            return; // the listener fires again with the signed-in user
+          } catch {
+            // saved password no longer valid: show the login form
           }
-          setCurrentUser(null);
-          setProfileLoadError(false);
-          setAuthReady(true);
-          return;
         }
-
-        setAuthReady(false);
+        setCurrentUser(null);
         setProfileLoadError(false);
-        try {
-          const snap = await getDoc(doc(db, 'users', user.uid));
-          if (!active) return;
-          if (snap.exists()) {
-            const profile = snap.data() as UserAccount;
-            if (profile.tenantId) {
-              setCurrentUser(profile);
-              setAuthReady(true);
-              return;
-            }
+        setAuthReady(true);
+        return;
+      }
+
+      setAuthReady(false);
+      setProfileLoadError(false);
+      try {
+        const snap = await getDoc(doc(db, 'users', user.uid));
+        if (!active) return;
+        if (snap.exists()) {
+          const profile = snap.data() as UserAccount;
+          if (profile.tenantId) {
+            setCurrentUser(profile);
+            setAuthReady(true);
+            return;
           }
-
-          // A confirmed missing/disabled profile is different from a temporary read failure.
-          setCurrentUser(null);
-          setLoginError('Доступ для этого логина отключён. Обратитесь к администратору.');
-          await signOut(auth);
-        } catch (e) {
-          if (!active) return;
-          console.error('Profile read failed; keeping the Firebase session:', e);
-          setProfileLoadError(true);
-        } finally {
-          if (active) setAuthReady(true);
         }
-      });
-    };
 
-    void authPersistenceReady
-      .catch((error) => console.warn('Could not set browser-local auth persistence:', error))
-      .finally(startAuthObserver);
+        // A confirmed missing/disabled profile is different from a temporary read failure.
+        setCurrentUser(null);
+        setLoginError('Доступ для этого логина отключён. Обратитесь к администратору.');
+        await signOut(auth);
+      } catch (e) {
+        if (!active) return;
+        console.error('Profile read failed; keeping the Firebase session:', e);
+        setProfileLoadError(true);
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    });
 
     return () => {
       active = false;
-      unsubscribe?.();
+      unsubscribe();
     };
   }, [profileRetry]);
 
@@ -228,7 +223,7 @@ export default function App() {
 
     const unsubscribeUsers = onSnapshot(scoped('users'), { includeMetadataChanges: true }, (snapshot) => {
       setUsers(snapshot.docs.map((d) => d.data() as UserAccount));
-      setUsersLoaded(!snapshot.metadata.fromCache);
+      setUsersLoaded((was) => was || !snapshot.metadata.fromCache);
     }, (error) => {
       console.error('Users subscription failed:', error);
       setDataLoadError(true);
@@ -238,7 +233,9 @@ export default function App() {
       const clientsList = snapshot.docs.map((d) => d.data() as ClientInstallment);
       clientsList.sort((a, b) => b.id.localeCompare(a.id));
       setClients(clientsList);
-      setClientsLoaded(!snapshot.metadata.fromCache);
+      // Once loaded, a lost connection must not take the open card and the typed sum away: only warn about it
+      setClientsLoaded((was) => was || !snapshot.metadata.fromCache);
+      setServerLost(snapshot.metadata.fromCache);
     }, (error) => {
       console.error('Clients subscription failed:', error);
       setDataLoadError(true);
@@ -259,7 +256,9 @@ export default function App() {
   const [clientStatusTab, setClientStatusTab] = useState<'all' | 'active' | 'overdue' | 'today' | 'week' | 'closed'>('all');
   const [sortMode, setSortMode] = useState<SortMode>(() => (localStorage.getItem('mc-sort') as SortMode) in SORT_LABEL ? localStorage.getItem('mc-sort') as SortMode : 'debt');
   const [selectedTenantFilter, setSelectedTenantFilter] = useState<string>('all');
-  const [selectedClient, setSelectedClient] = useState<ClientInstallment | null>(null);
+  const [openedClient, setSelectedClient] = useState<ClientInstallment | null>(null);
+  // Always the live contract, so the card shows payments taken on other devices
+  const selectedClient = openedClient && (clients.find((c) => c.id === openedClient.id) ?? null);
   const listScrollPos = useRef(0);
 
   const closeClientCard = () => {
@@ -287,6 +286,24 @@ export default function App() {
   const [payAmount, setPayAmount] = useState<string>('');
   const [paymentSuccess, setPaymentSuccess] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingNow = useRef(false); // state is too slow for a double press
+  // Payment of a contract the server has not confirmed yet: pressing again repeats the same id, so it cannot be written twice
+  const unconfirmed = useRef<Record<string, { id: string; sent: boolean }>>({});
+
+  // The answer was lost, but the live contract already shows the payment: say so and let the next one be a new payment
+  useEffect(() => {
+    if (saving) return;
+    for (const c of clients) {
+      const entry = unconfirmed.current[c.id] && c.paymentLog?.find((p) => p.id === unconfirmed.current[c.id].id);
+      if (!entry) continue;
+      delete unconfirmed.current[c.id];
+      if (openedClient?.id !== c.id) continue;
+      setPaymentError(null);
+      setPaymentSuccess(paidText(entry.amount, c.totalRemaining));
+      setPayAmount((typed) => (parseFloat(typed) === entry.amount ? '' : typed));
+    }
+  }, [clients, saving, openedClient]);
 
   // New Client creation modal
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -313,18 +330,7 @@ export default function App() {
 
       // If editing the first payment, automatically cascade to subsequent payments month-by-month
       if (index === 0) {
-        const parts = newDate.split('.');
-        if (parts.length === 3) {
-          const [d, m, y] = parts.map(Number);
-          for (let i = 1; i < next.length; i++) {
-            const date = new Date(y, m - 1, d);
-            date.setMonth(date.getMonth() + i);
-            const dayStr = String(date.getDate()).padStart(2, '0');
-            const monStr = String(date.getMonth() + 1).padStart(2, '0');
-            const yr = date.getFullYear();
-            next[i] = { ...next[i], date: `${dayStr}.${monStr}.${yr}` };
-          }
-        }
+        for (let i = 1; i < next.length; i++) next[i] = { ...next[i], date: fmt(addMonths(parseDot(newDate), i)) };
       }
       return next;
     });
@@ -358,34 +364,14 @@ export default function App() {
       return;
     }
     
-    const calculatedTotal = price + margin;
-    const monthlySum = Math.round(calculatedTotal / duration);
-
-    const generated: Payment[] = Array.from({ length: duration }).map((_, i) => {
-      const date = new Date();
-      date.setMonth(date.getMonth() + i + 1);
-      const dayStr = String(date.getDate()).padStart(2, '0');
-      const monStr = String(date.getMonth() + 1).padStart(2, '0');
-      const yr = date.getFullYear();
-      
-      const isLast = i === duration - 1;
-      const paymentAmount = isLast ? (calculatedTotal - (monthlySum * (duration - 1))) : monthlySum;
-
-      return {
-        id: `p-gen-${Date.now()}-${i}`,
-        date: `${dayStr}.${monStr}.${yr}`,
-        amount: paymentAmount,
-        status: 'pending' as const
-      };
-    });
-    setCustomPayments(generated);
+    setCustomPayments(makeSchedule(Math.round(price + margin), duration, new Date()));
   }, [newPhonePrice, newMarkupPercent, newMarkupFixed, markupType, newDuration, isAddModalOpen, isManualSchedule]);
 
   const handleCustomPaymentAmountChange = (index: number, newAmount: string) => {
-    const nextAmount = parseFloat(newAmount) || 0;
+    const nextAmount = Math.round(parseFloat(newAmount) || 0);
     
     setCustomPayments((prev) => {
-      const next = prev.map(p => ({ ...p, amount: nextAmount }));
+      const next = prev.map((p, i) => (i === index ? { ...p, amount: nextAmount } : p));
       
       const price = parseFloat(newPhonePrice) || 0;
       const totalAmount = next.reduce((sum, p) => sum + p.amount, 0);
@@ -693,68 +679,42 @@ export default function App() {
       return;
     }
     
-    if (confirm('Внимание: перестроение графика сбросит дату и длительность существующих платежей (статус "оплачено" может быть потерян при изменении длительности графика). Продолжить?')) {
-      const price = parseFloat(editPhonePrice);
-      const markup = parseFloat(editMarkupPercent) || 0;
-      const duration = parseInt(editDuration) || 6;
-      
-      if (price <= 0 || duration <= 0) {
-        alert('Некорректные параметры!');
-        return;
-      }
-      
-      const calculatedTotal = price + (price * markup) / 100;
-      const monthlyAmount = calculatedTotal / duration;
+    if (savingNow.current) return;
+    const months = parseInt(editDuration);
+    const terms = { phonePrice: parseFloat(editPhonePrice), markupPercent: parseFloat(editMarkupPercent), months, firstDate: fromInputDate(editStartDate) };
+    if (!(terms.phonePrice > 0) || !(terms.markupPercent >= 0) || !(months >= 1 && months <= 60) || !terms.firstDate) {
+      alert('Некорректные параметры!');
+      return;
+    }
 
-      let start = new Date(editStartDate);
-      if (isNaN(start.getTime())) {
-        start = new Date();
-      }
-      
-      const newPayments: Payment[] = [];
-      for (let i = 0; i < duration; i++) {
-        const pDate = new Date(start);
-        pDate.setMonth(start.getMonth() + i);
-        
-        // Retain paid status if the payment id/index matches roughly, though for simplicity we just generate pending. Wait, if they only edited margin but want to keep paid ones intact, it's safer to just sync them or mark old payments paid.
-        let oldStatus: 'paid' | 'pending' = 'pending';
-        if (editingClient.payments[i] && editingClient.payments[i].status === 'paid') {
-           oldStatus = 'paid';
-        }
+    const preview = editContract(clients.find((c) => c.id === editingClient.id) ?? editingClient, terms);
+    if (typeof preview === 'string') {
+      alert(preview);
+      return;
+    }
+    if (!confirm(`Новая сумма договора ${contractTotal(preview).toLocaleString()} сом, внесено ${paidSum(preview).toLocaleString()} сом, останется ${preview.totalRemaining.toLocaleString()} сом. Оплаченные платежи и история не изменятся. Сохранить?`)) return;
 
-        let pAmount = Math.round(monthlyAmount);
-        if (i === duration - 1) {
-          const sumSoFar = Math.round(monthlyAmount) * (duration - 1);
-          pAmount = Math.round(calculatedTotal) - sumSoFar;
-        }
+    try {
+      await saveContract(editingClient.id, (fresh) => {
+        const next = editContract(fresh, terms);
+        if (typeof next === 'string') throw new SaveError(next);
+        return next;
+      });
+      setEditingClient(null);
+    } catch (error) {
+      alert((error as Error).message);
+    }
+  };
 
-        newPayments.push({
-          id: editingClient.payments[i] ? editingClient.payments[i].id : `p-${Date.now()}-${i}`,
-          date: pDate.toLocaleDateString('ru-RU'),
-          amount: pAmount,
-          status: oldStatus
-        });
-      }
-
-      // Re-calculate the remained total based on how many are NOT paid yet
-      const newTotalRemaining = newPayments.filter(p => p.status === 'pending').reduce((sum, p) => sum + p.amount, 0);
-
-      const updatedClient: ClientInstallment = {
-        ...editingClient,
-        phonePrice: price,
-        markupPercent: markup,
-        totalRemaining: newTotalRemaining,
-        payments: newPayments
-      };
-
-      try {
-        await setDoc(doc(db, 'clients', updatedClient.id), updatedClient);
-        setSelectedClient(updatedClient); // Refresh local view
-        setEditingClient(null);
-      } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, `clients/${editingClient.id}`);
-        alert('Ошибка при изменении карточки.');
-      }
+  // Every change of money goes through here, one at a time
+  const saveContract = async (id: string, change: (fresh: ClientInstallment) => ClientInstallment, sentBefore = false) => {
+    savingNow.current = true;
+    setSaving(true);
+    try {
+      return await changeContract(id, change, sentBefore);
+    } finally {
+      savingNow.current = false;
+      setSaving(false);
     }
   };
 
@@ -786,26 +746,9 @@ export default function App() {
     }
 
     // Use custom payments schedule edited by the user, with standard fallback if length differs
-    const finalPayments = customPayments.length === duration ? customPayments : Array.from({ length: duration }).map((_, i) => {
-      const margin = Math.round(price * (markup / 100));
-      const calculatedTotal = price + margin;
-      const monthlySum = Math.round(calculatedTotal / duration);
-      const date = new Date();
-      date.setMonth(date.getMonth() + i + 1);
-      const dayStr = String(date.getDate()).padStart(2, '0');
-      const monStr = String(date.getMonth() + 1).padStart(2, '0');
-      const yr = date.getFullYear();
-      
-      const isLast = i === duration - 1;
-      const paymentAmount = isLast ? (calculatedTotal - (monthlySum * (duration - 1))) : monthlySum;
-
-      return {
-        id: `p-gen-${Date.now()}-${i}`,
-        date: `${dayStr}.${monStr}.${yr}`,
-        amount: paymentAmount,
-        status: 'pending' as const
-      };
-    });
+    const finalPayments = customPayments.length === duration
+      ? customPayments
+      : makeSchedule(Math.round(price + price * (markup / 100)), duration, new Date());
 
     const trueCalculatedTotal = finalPayments.reduce((sum, p) => sum + p.amount, 0);
 
@@ -824,7 +767,7 @@ export default function App() {
       phone: joinedPhones || undefined,
       imei: newImei.trim(),
       phonePrice: price,
-      markupPercent: Math.round(markup * 10) / 10,
+      markupPercent: markupFor(price, trueCalculatedTotal),
       totalRemaining: trueCalculatedTotal,
       payments: finalPayments,
       createdAt: new Date().toISOString()
@@ -854,52 +797,64 @@ export default function App() {
   // Process payment on selected client
   const handleMakePayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedClient || savingNow.current) return;
     setPaymentSuccess(null);
     setPaymentError(null);
-
-    if (!selectedClient) return;
 
     const amount = parseFloat(payAmount);
     if (isNaN(amount) || amount <= 0) {
       setPaymentError('Введите корректную сумму для списания');
       return;
     }
-
-    if (amount > selectedClient.totalRemaining) {
-      setPaymentError(`Сумма платежа превышает остаток к погашению (${selectedClient.totalRemaining.toLocaleString()} сом)`);
+    if (!Number.isInteger(amount) && amount !== selectedClient.totalRemaining) {
+      setPaymentError('Введите сумму целыми сомами');
       return;
     }
 
-    const updatedClient = applyPayment(selectedClient, amount, currentUser?.login || '', new Date());
-
+    const clientId = selectedClient.id;
+    const attempt = (unconfirmed.current[clientId] ??= { id: `pay-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, sent: false });
+    let savedEarlier: boolean | undefined; // true: an earlier press was saved, its answer never came
     try {
-      await setDoc(doc(db, 'clients', selectedClient.id), updatedClient);
-      setSelectedClient(updatedClient);
-      setPaymentSuccess(`Сумма ${amount.toLocaleString()} сом успешно списана с остатка`);
+      const saved = await saveContract(clientId, (fresh) => {
+        const known = !!fresh.paymentLog?.some((p) => p.id === attempt.id);
+        savedEarlier ??= known;
+        if (!known && amount > fresh.totalRemaining) {
+          throw new SaveError(`Сумма платежа превышает остаток к погашению (${fresh.totalRemaining.toLocaleString()} сом). Платёж не записан.`);
+        }
+        return applyPayment(fresh, amount, currentUser?.login || '', new Date(), attempt.id);
+      }, attempt.sent);
+      delete unconfirmed.current[clientId];
+      const entry = saved.paymentLog!.find((p) => p.id === attempt.id)!;
+      if (entry.amount !== amount) {
+        setPaymentError(`Прошлый платёж ${entry.amount.toLocaleString()} сом всё-таки записан, а сумма ${amount.toLocaleString()} сом нет. Проверьте историю платежей. Если нужна и эта сумма, нажмите «Погасить» ещё раз.`);
+        return;
+      }
+      setPaymentSuccess(savedEarlier
+        ? `Платёж ${amount.toLocaleString()} сом уже был записан с прошлого нажатия, второй раз не списан. Осталось ${saved.totalRemaining.toLocaleString()} сом`
+        : paidText(amount, saved.totalRemaining));
       setPayAmount('');
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `clients/${selectedClient.id}`);
-      setPaymentError('Ошибка при сохранении платежа в Базу Данных');
+      attempt.sent = (error as SaveError).sent;
+      setPaymentError((error as Error).message);
     }
   };
 
   const handleUndoPayment = async (entryId: string) => {
-    if (!selectedClient) return;
+    if (!selectedClient || savingNow.current) return;
     const entry = selectedClient.paymentLog?.find((e) => e.id === entryId);
     if (!entry || !confirm(`Отменить платёж ${entry.amount.toLocaleString()} сом? Остаток и график вернутся как были до него.`)) return;
-    const updated = undoPayment(selectedClient, entryId, currentUser?.login || '', new Date());
-    if (!updated) {
-      setPaymentError('Этот платёж уже нельзя отменить: после него договор менялся.');
-      return;
-    }
+    setPaymentSuccess(null);
+    setPaymentError(null);
     try {
-      await setDoc(doc(db, 'clients', updated.id), updated);
-      setSelectedClient(updated);
-      setPaymentError(null);
+      await saveContract(selectedClient.id, (fresh) => {
+        if (fresh.paymentLog?.find((e) => e.id === entryId)?.cancelledAt) return fresh; // a repeat, or another device did it
+        const undone = undoPayment(fresh, entryId, currentUser?.login || '', new Date());
+        if (!undone) throw new SaveError('Этот платёж уже нельзя отменить: после него договор менялся.');
+        return undone;
+      });
       setPaymentSuccess(`Платёж ${entry.amount.toLocaleString()} сом отменён`);
     } catch (error) {
-      console.error('Undo payment failed', error);
-      setPaymentError('Не удалось отменить платёж. Проверьте интернет и попробуйте ещё раз.');
+      setPaymentError((error as Error).message);
     }
   };
 
@@ -976,6 +931,16 @@ export default function App() {
       ? tenantFilteredClients.filter((c) => contractStatus(c, today).overdueCount > 0)
       : tenantFilteredClients;
     downloadCsv(`MobiCredit-${kind === 'debtors' ? 'должники' : 'договоры'}-${stamp}.csv`, contractsReport(list, shopName, today));
+  };
+
+  // Looks for contracts whose sums do not add up. All of them, whatever period is chosen; the file stays on this device.
+  const checkBalances = () => {
+    const all = clients.filter((c) => currentUser?.role !== 'admin' || selectedTenantFilter === 'all' || c.tenantId === selectedTenantFilter);
+    const bad = all.filter((c) => balanceProblems(c).length > 0);
+    if (bad.length) downloadCsv(`MobiCredit-проверка-остатков-${new Date().toISOString().slice(0, 10)}.csv`, balanceReport(bad, (id) => shopLogin(id) || ''));
+    alert(bad.length
+      ? `Проверено договоров: ${all.length}. Не сходится: ${bad.length}. Список скачан файлом, сайт ничего не менял.`
+      : `Проверено договоров: ${all.length}. Остатки сходятся с графиком и историей платежей.`);
   };
 
   // 2. Search query filter applied on the isolated/active tenant dataset
@@ -1139,6 +1104,12 @@ export default function App() {
 
       {/* Main Layout Workspace Wrapper */}
       <main className="flex-1 flex flex-col">
+        {currentUser && clientsLoaded && serverLost && (
+          <p role="status" className="bg-amber-100 text-amber-950 text-xs font-semibold text-center px-4 py-3 border-t border-amber-300 fixed bottom-0 inset-x-0 z-40">
+            Нет связи с сервером. На экране последние загруженные данные, новые платежи не запишутся, пока связь не вернётся.
+          </p>
+        )}
+        {saving && <div className="fixed inset-0 z-[60] cursor-wait" />}
         {!authReady ? (
           <div className="flex-1" />
         ) : profileLoadError ? (
@@ -1154,11 +1125,8 @@ export default function App() {
           <div className="flex-1 flex flex-col items-center justify-center p-4 bg-stone-50">
             <div className="w-full max-w-[350px]">
               
-              <motion.div
-                initial={{ opacity: 0, scale: 0.98, y: 8 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ duration: 0.3 }}
-                className="bg-white rounded-2xl border border-stone-200/50 p-6 md:p-8 shadow-[0_4px_24px_rgba(0,0,0,0.02)]"
+              <div
+                className="animate-[enter_.3s_ease-out] [--enter-y:8px] [--enter-scale:.98] bg-white rounded-2xl border border-stone-200/50 p-6 md:p-8 shadow-[0_4px_24px_rgba(0,0,0,0.02)]"
                 id="login_card"
               >
                 <div className="mb-6">
@@ -1256,7 +1224,7 @@ export default function App() {
 
 
 
-              </motion.div>
+              </div>
             </div>
           </div>
         ) : dataLoadError ? (
@@ -1807,6 +1775,9 @@ export default function App() {
                   <button type="button" onClick={() => downloadReport('payments')} className="px-3 py-1.5 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg font-bold text-stone-700 cursor-pointer" id="btn_report_payments">
                     Принятые платежи
                   </button>
+                  {canEdit && <button type="button" onClick={checkBalances} className="px-3 py-1.5 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg font-bold text-stone-700 cursor-pointer" id="btn_check_balances">
+                    Проверка остатков
+                  </button>}
                 </div>
                 <span className="text-[10px] text-stone-400">Учитывает выбранный период{currentUser?.role === 'admin' ? ' и магазин' : ''}</span>
               </div>
@@ -1972,7 +1943,7 @@ export default function App() {
                               window.scrollTo({ top: 0, behavior: 'instant' });
                             }
                           }}
-                          className={`p-4 rounded-xl border text-left cursor-pointer transition-all duration-150 relative overflow-hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+                          className={`[content-visibility:auto] [contain-intrinsic-size:auto_200px] p-4 rounded-xl border text-left cursor-pointer transition-all duration-150 relative overflow-hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
                             isSelected 
                               ? 'bg-stone-900 text-stone-50 border-stone-900 shadow-md ring-2 ring-stone-900/10' 
                               : 'bg-white text-stone-950 border-stone-200 hover:border-stone-300 shadow-[0_1px_2px_rgba(0,0,0,0.015)]'
@@ -2074,11 +2045,8 @@ export default function App() {
               {/* Client Detail & Installment Schedule Panel. Omit/Hide on mobile if selectedClient is NULL */}
               <div className={`lg:col-span-6 ${!selectedClient ? 'hidden lg:block' : 'block'}`}>
                 {selectedClient ? (
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="bg-white rounded-2xl border border-stone-200/80 p-4 sm:p-6 space-y-5 shadow-sm"
+                  <div
+                    className="animate-[enter_.2s_ease-out] bg-white rounded-2xl border border-stone-200/80 p-4 sm:p-6 space-y-5 shadow-sm"
                     id="client_details_view"
                   >
                     {/* Back to list button on MOBILE layout only */}
@@ -2290,8 +2258,9 @@ export default function App() {
                             type="submit"
                             className="py-2 px-4 bg-stone-900 hover:bg-stone-800 active:bg-stone-950 text-stone-50 rounded-xl text-xs font-bold shrink-0 cursor-pointer transition-colors"
                             id="btn_apply_payment"
+                            disabled={saving}
                           >
-                            Погасить
+                            {saving ? 'Записываем…' : 'Погасить'}
                           </button>
                         </form>
 
@@ -2319,26 +2288,26 @@ export default function App() {
                             Весь долг ({selectedClient.totalRemaining.toLocaleString()} с.)
                           </button>
                         </div>
-
-                        {/* Status notifications */}
-                        {paymentSuccess && (
-                          <div className="p-3 bg-stone-950 text-stone-50 border border-stone-800 rounded-xl text-[11px] flex items-start gap-2 animate-fadeIn">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                            <span>{paymentSuccess}</span>
-                          </div>
-                        )}
-
-                        {paymentError && (
-                          <div className="p-3 bg-rose-50 text-rose-900 border border-rose-100 rounded-xl text-[11px] font-medium animate-fadeIn">
-                            {paymentError}
-                          </div>
-                        )}
                       </div>
                     ) : (
                       <div className="bg-emerald-50 text-emerald-950 border border-emerald-100 rounded-2xl p-4 text-center flex flex-col items-center gap-1.5">
                         <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                         <p className="text-xs sm:text-sm font-semibold">Рассрочка за этот телефон полностью закрыта!</p>
                         <p className="text-[10px] text-emerald-700">Остаток составляет 0 сом.</p>
+                      </div>
+                    )}
+
+                    {/* Status notifications */}
+                    {paymentSuccess && (
+                      <div className="p-3 bg-stone-950 text-stone-50 border border-stone-800 rounded-xl text-[11px] flex items-start gap-2 animate-fadeIn">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        <span>{paymentSuccess}</span>
+                      </div>
+                    )}
+
+                    {paymentError && (
+                      <div className="p-3 bg-rose-50 text-rose-900 border border-rose-100 rounded-xl text-[11px] font-medium animate-fadeIn">
+                        {paymentError}
                       </div>
                     )}
 
@@ -2426,7 +2395,7 @@ export default function App() {
                       );
                     })()}
 
-                  </motion.div>
+                  </div>
                 ) : (
                   <div className="bg-white rounded-2xl border border-stone-200/80 p-8 text-center text-stone-400 text-xs flex flex-col items-center justify-center gap-3 h-[300px] shadow-xs">
                     <div className="w-10 h-10 rounded-xl bg-stone-50 border border-stone-100 flex items-center justify-center">
@@ -2458,10 +2427,8 @@ export default function App() {
       {/* NEW CLIENT MODAL DRAWER - ON DEMAND */}
       {editingClient && (
         <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            className="bg-white rounded-2xl w-full max-w-md p-5 sm:p-7 space-y-4 shadow-2xl relative max-h-[92vh] overflow-y-auto border border-stone-200"
+          <div
+            className="animate-[enter_.3s_ease-out] [--enter-scale:.96] bg-white rounded-2xl w-full max-w-md p-5 sm:p-7 space-y-4 shadow-2xl relative max-h-[92vh] overflow-y-auto border border-stone-200"
           >
             <div className="flex justify-between items-start">
               <div>
@@ -2492,6 +2459,8 @@ export default function App() {
                   <label className="block text-[10px] font-semibold text-stone-500 mb-1">Наценка (%)</label>
                   <input
                     type="number"
+                    step="any"
+                    min="0"
                     required
                     value={editMarkupPercent}
                     onChange={(e) => setEditMarkupPercent(e.target.value)}
@@ -2499,7 +2468,7 @@ export default function App() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold text-stone-500 mb-1">Даты оплаты</label>
+                  <label className="block text-[10px] font-semibold text-stone-500 mb-1">Первый платёж</label>
                   <input
                     type="date"
                     required
@@ -2524,8 +2493,8 @@ export default function App() {
               <div className="bg-amber-50 rounded-xl p-3 border border-amber-100 flex items-start gap-2">
                 <CalendarDays className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <p className="text-[10px] text-amber-800 leading-tight">
-                  <strong className="block mb-0.5 font-bold">Внимание: перерасчет графика!</strong>
-                  Изменение срока (длительности) приведет к полному перерасчету платежей. Для сохранения статуса "оплачено" рекомендуется изменять только <strong>наценку</strong> или <strong>стартовую дату</strong> (при условии, что старая длительность совпадает с новой).
+                  <strong className="block mb-0.5 font-bold">Внесённые деньги сохранятся</strong>
+                  Оплаченные платежи и история не меняются. Если изменить цену, наценку или срок, остаток долга делится поровну на неоплаченные месяцы. Если изменить дату, сдвинутся только неоплаченные платежи.
                 </p>
               </div>
 
@@ -2545,17 +2514,15 @@ export default function App() {
                 </button>
               </div>
             </form>
-          </motion.div>
+          </div>
         </div>
       )}
 
       {/* NEW CLIENT MODAL DRAWER - ON DEMAND */}
       {isAddModalOpen && (
         <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            className="bg-white rounded-2xl w-full max-w-md p-5 sm:p-7 space-y-4 shadow-2xl relative max-h-[92vh] overflow-y-auto"
+          <div
+            className="animate-[enter_.3s_ease-out] [--enter-scale:.96] bg-white rounded-2xl w-full max-w-md p-5 sm:p-7 space-y-4 shadow-2xl relative max-h-[92vh] overflow-y-auto"
             id="add_client_modal"
           >
             <div className="flex justify-between items-start border-b border-stone-100 pb-3">
@@ -2881,7 +2848,7 @@ export default function App() {
               </div>
 
             </form>
-          </motion.div>
+          </div>
         </div>
       )}
 

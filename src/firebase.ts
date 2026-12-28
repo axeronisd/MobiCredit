@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
 import { initializeApp, deleteApp, FirebaseOptions } from 'firebase/app';
-import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, browserLocalPersistence, setPersistence, Auth } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
+import { initializeAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, browserLocalPersistence, indexedDBLocalPersistence, inMemoryPersistence, Auth } from 'firebase/auth';
+import { getFirestore, connectFirestoreEmulator, doc, runTransaction } from 'firebase/firestore';
+import type { ClientInstallment } from './types';
 import liveConfig from '../firebase-applet-config.json';
 
 // Local checks only: `VITE_EMULATORS=1 npm run dev` talks to Firebase emulators (demo project), never to the live base.
@@ -16,9 +17,9 @@ const withEmulator = (a: Auth) => {
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId); /* CRITICAL: The app will break without this line */
-export const auth = withEmulator(getAuth(app));
-// Keep sign-in across browser restarts and wait for it before observing auth state.
-export const authPersistenceReady = setPersistence(auth, browserLocalPersistence);
+// Not getAuth(): on phones it makes every start wait for Google's popup sign-in scripts, which this app never uses.
+// Sign-in is kept in localStorage; IndexedDB is listed only to pick up sessions saved there before.
+export const auth = withEmulator(initializeAuth(app, { persistence: [browserLocalPersistence, indexedDBLocalPersistence] }));
 if (useEmulators) connectFirestoreEmulator(db, '127.0.0.1', 8080);
 
 // Firebase Auth needs an email; each login maps to a fixed hidden address that never receives mail.
@@ -38,7 +39,7 @@ export const authPassword = (password: string) => `mc-${password}`;
 export async function createLogin(login: string, password: string): Promise<string> {
   const tmp = initializeApp(firebaseConfig, `create-${Date.now()}`);
   try {
-    const tmpAuth = withEmulator(getAuth(tmp));
+    const tmpAuth = withEmulator(initializeAuth(tmp, { persistence: inMemoryPersistence }));
     const email = loginToEmail(login);
     try {
       return (await createUserWithEmailAndPassword(tmpAuth, email, authPassword(password))).user.uid;
@@ -98,6 +99,65 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     operationType,
     path
   };
+  // Only logs: throwing here skipped the message the caller shows to the person right after
   console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+}
+
+// Its message is shown to the person as is. `sent`: a write went out and no answer came, so it may still be saved.
+export class SaveError extends Error {
+  sent: boolean;
+  constructor(message: string, sent = false) {
+    super(message);
+    this.sent = sent;
+  }
+}
+
+const SAVE_TIMEOUT = 20000;
+
+// The only way to change money in a contract: read it from the server, change it and write it back in one step.
+// If another device was faster, Firestore runs `change` again on the new data, so nobody's payment is overwritten.
+// `sentBefore`: an earlier try of the same change got no answer, so "nothing is saved" cannot be promised.
+export async function changeContract(
+  id: string,
+  change: (fresh: ClientInstallment) => ClientInstallment,
+  sentBefore = false,
+): Promise<ClientInstallment> {
+  let sent = sentBefore;
+  let expired = false;
+  const unknown = () => new SaveError(sent
+    ? 'Сервер не ответил, поэтому пока неизвестно, записано или нет. Не вводите заново: когда связь вернётся, нажмите ту же кнопку ещё раз, дважды не запишется.'
+    : 'Нет связи с сервером. Ничего не записано. Повторите, когда связь появится.', sent);
+  if (!navigator.onLine) throw unknown();
+  const ref = doc(db, 'clients', id);
+  const attempt = () => runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (expired) throw unknown(); // the person already saw the message, do not write behind their back
+    if (!snap.exists()) throw new SaveError('Этот договор уже удалён. Ничего не записано.');
+    const fresh = snap.data() as ClientInstallment;
+    const next = change(fresh);
+    if (next !== fresh) {
+      sent = true;
+      tx.set(ref, next);
+    }
+    return next;
+  });
+  const work = async () => {
+    for (let tries = 1; ; tries++) {
+      try {
+        return await attempt();
+      } catch (e: any) {
+        if (e instanceof SaveError) throw e;
+        // The rules compare with the newest data, so losing a race to another device may also look like a refusal
+        if (e?.code === 'permission-denied' && tries < 4) continue;
+        console.error('Contract not saved', e);
+        if (e?.code === 'permission-denied' && !sentBefore) throw new SaveError('Сервер не принял изменение: договор удалён или у вашего логина нет на это права. Ничего не записано.');
+        if ((e?.code === 'aborted' || e?.code === 'failed-precondition') && !sentBefore) throw new SaveError('Договор сейчас меняют на другом устройстве. Ничего не записано. Попробуйте ещё раз.');
+        throw unknown();
+      }
+    }
+  };
+  return Promise.race([
+    work(),
+    new Promise<never>((_, fail) => setTimeout(() => { expired = true; fail(unknown()); }, SAVE_TIMEOUT)),
+  ]);
 }

@@ -12,7 +12,7 @@ const REST = `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/${DB}/docum
 
 // Seeding bypasses the rules ("Bearer owner" works only on the emulator).
 const val = (x) => typeof x === 'string' ? { stringValue: x }
-  : typeof x === 'number' ? { integerValue: String(x) }
+  : typeof x === 'number' ? (Number.isInteger(x) ? { integerValue: String(x) } : { doubleValue: x })
   : Array.isArray(x) ? { arrayValue: { values: x.map(val) } }
   : { mapValue: { fields: fields(x) } };
 const fields = (o) => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, val(x)]));
@@ -125,9 +125,47 @@ await denied('cashier: delete contract', () => deleteDoc(doc(cashA.db, 'clients/
 await denied('cashier: create staff', () => setDoc(doc(cashA.db, 'users/newstaff9'), profile('newstaff9', 'x9', 'cashier', 'usr-a')));
 await denied('cashier: delete staff', () => deleteDoc(doc(cashA.db, `users/${staffA.uid}`)));
 
+
+// Accepted payments cannot be erased: neither by a stale page of the old site (it writes the whole contract back) nor by the shop
+const took = (id, amount, was, by, extra = {}) => ({
+  id, at: '2026-12-29T10:00:00.000Z', amount, by, remainingAfter: was - amount, scheduleAfter: 'x',
+  before: { totalRemaining: was, payments: sched('pending') }, ...extra,
+});
+const longSched = [...sched('pending'), { id: 'p2', date: '10.02.2027', amount: 500, status: 'pending' }];
+const mark = { cancelledAt: '2026-12-29T11:00:00.000Z', cancelledBy: 'casha' };
+const one = took('m1', 1000, 72000, 'casha');
+const two = took('m2', 2000, 71000, 'shopa');
+const write = (s, totalRemaining, paymentLog, extra = {}) => () =>
+  setDoc(doc(s.db, 'clients/cl-m'), contract('cl-m', 'usr-a', { totalRemaining, ...(paymentLog && { paymentLog }), ...extra }));
+await seed('clients/cl-m', contract('cl-m', 'usr-a'));
+await ok('history: cashier takes the first payment', write(cashA, 71000, [one]));
+await denied('history: stale cashier page overwrites it', write(cashA, 70000, [took('m2', 2000, 72000, 'casha')]));
+await denied('history: stale shop page overwrites it', write(shopA, 70000, [took('m2', 2000, 72000, 'shopa')]));
+await denied('history: stale shop page saves the contract without it', write(shopA, 72000, null));
+await denied('history: admin erases it', write(admin, 72000, []));
+await denied('history: payment counted from an old sum', write(shopA, 70000, [one, took('m2', 2000, 72000, 'shopa')]));
+await denied('history: payment counted from an old schedule', write(cashA, 69000, [one, took('m2', 2000, 71000, 'casha', { before: { totalRemaining: 71000, payments: longSched } })]));
+await denied('history: payment that is born cancelled', write(cashA, 69000, [one, { ...took('m2', 2000, 71000, 'casha'), ...mark }]));
+await denied('history: remaining lower than the payment', write(cashA, 1, [one, took('m2', 2000, 71000, 'casha')]));
+await denied('history: negative payment', write(cashA, 72000, [one, took('m2', -1000, 71000, 'casha')]));
+await denied('history: cashier changes the sum without a payment', write(cashA, 1, [one]));
+await denied('history: rewrite an accepted payment', write(shopA, 71000, [{ ...one, amount: 5 }]));
+await ok('history: shop takes the second payment', write(shopA, 69000, [one, two]));
+await denied('history: cancel with a wrong sum', write(cashA, 72000, [one, { ...two, ...mark }]));
+await ok('history: cancel the second payment', write(cashA, 71000, [one, { ...two, ...mark }]));
+await denied('history: take the cancel mark back', write(cashA, 69000, [one, two]));
+await ok('history: then cancel the first, which is not the last entry', write(shopA, 72000, [{ ...one, ...mark }, { ...two, ...mark }]));
+await ok('history: payment after the cancelled ones', write(cashA, 71500, [{ ...one, ...mark }, { ...two, ...mark }, took('m3', 500, 72000, 'casha')]));
+await ok('history: shop changes the price and keeps the history', write(shopA, 80000, [{ ...one, ...mark }, { ...two, ...mark }, took('m3', 500, 72000, 'casha')], { phonePrice: 70000 }));
+await denied('history: staff takes a payment', write(staffA, 79000, [{ ...one, ...mark }, { ...two, ...mark }, took('m3', 500, 72000, 'casha'), took('m4', 1000, 80000, 'staffa')]));
+await seed('clients/cl-m', contract('cl-m', 'usr-a', { totalRemaining: 70999.5 }));
+await ok('history: sum with a fraction', write(cashA, 70000, [took('m5', 999.5, 70999.5, 'casha')]));
+await ok('admin: remove the check contract', () => deleteDoc(doc(admin.db, 'clients/cl-m')));
+
 // Shop A owner
+const cancelled = [logEntry({ cancelledAt: '2026-12-10T10:05:00.000Z', cancelledBy: 'casha' })];
 await ok('shop: update own contract', () =>
-  setDoc(doc(shopA.db, 'clients/cl-a'), contract('cl-a', 'usr-a', { totalRemaining: 60000 })));
+  setDoc(doc(shopA.db, 'clients/cl-a'), contract('cl-a', 'usr-a', { totalRemaining: 60000, paymentLog: cancelled })));
 await ok('shop: create own contract', () => setDoc(doc(shopA.db, 'clients/cl-a2'), contract('cl-a2', 'usr-a')));
 await denied('shop: read other shop contract', () => getDoc(doc(shopA.db, 'clients/cl-b')));
 await denied('shop: update other shop contract', () => setDoc(doc(shopA.db, 'clients/cl-b'), contract('cl-b', 'usr-b')));
@@ -166,7 +204,7 @@ await ok('new shop A login: sees shop A contracts', async () => {
   if (s.size !== 2) throw new Error(`expected 2, got ${s.size}`);
 });
 await ok('new shop A login: may change them', () =>
-  setDoc(doc(shopA2.db, 'clients/cl-a'), contract('cl-a', 'usr-a', { totalRemaining: 50000 })));
+  setDoc(doc(shopA2.db, 'clients/cl-a'), contract('cl-a', 'usr-a', { totalRemaining: 50000, paymentLog: cancelled })));
 
 // Deleted staff loses access immediately
 await seed(`users/${gone.uid}`, profile(gone.uid, 'gone', 'viewer', 'usr-a'));

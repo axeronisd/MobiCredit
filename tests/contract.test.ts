@@ -1,8 +1,9 @@
 // Run: node tests/contract.test.ts  (Node 24 runs TypeScript directly)
 import assert from 'node:assert/strict';
-import { applyPayment, undoPayment, lastUndoable, dueWithin, acceptedThisMonth, sortClients, reminderText, waNumber } from '../src/contract.ts';
+import { applyPayment, undoPayment, lastUndoable, dueWithin, acceptedThisMonth, sortClients, reminderText, waNumber, addMonths, splitSum, makeSchedule, markupFor, editContract } from '../src/contract.ts';
 import { scheduleHtml } from '../src/print.ts';
-import { paymentsReport } from '../src/report.ts';
+import type { ClientInstallment } from '../src/types.ts';
+import { paymentsReport, contractStatus, contractTotal, balanceProblems, fmt } from '../src/report.ts';
 
 const today = new Date(2026, 11, 10, 15, 30); // 10.12.2026
 const pay = (date: string, amount: number, status: 'paid' | 'pending' = 'pending') => ({ id: date, date, amount, status });
@@ -80,5 +81,70 @@ const lines = csv.split('\r\n');
 assert.equal(lines.length, 3);
 assert.ok(lines[1].includes('Принят') && lines[1].includes('kassa'));
 assert.ok(lines[2].includes('Отменён'));
+
+// The same payment sent twice (double press, lost answer) is written once
+const once = applyPayment(c, 1000, 'kassa', today, 'pay-x');
+assert.equal(applyPayment(once, 1000, 'kassa', today, 'pay-x'), once);
+// Two cashiers in the same millisecond are two payments, counted one after another
+const both = applyPayment(once, 2000, 'kassa2', today, 'pay-y');
+assert.deepEqual([both.totalRemaining, both.paymentLog!.length], [33000, 2]);
+
+// Schedule: one payment a month from the 29th, 30th and 31st, leap year included
+const dates = (from: Date, n = 5) => makeSchedule(1000, n, from).map((p) => p.date).join(' ');
+assert.equal(dates(new Date(2026, 11, 29)), '29.01.2027 28.02.2027 29.03.2027 29.04.2027 29.05.2027');
+assert.equal(dates(new Date(2026, 11, 30)), '30.01.2027 28.02.2027 30.03.2027 30.04.2027 30.05.2027');
+assert.equal(dates(new Date(2026, 11, 31)), '31.01.2027 28.02.2027 31.03.2027 30.04.2027 31.05.2027');
+assert.equal(dates(new Date(2028, 0, 31), 3), '29.02.2028 31.03.2028 30.04.2028');
+assert.equal(dates(new Date(2026, 9, 15), 4), '15.11.2026 15.12.2026 15.01.2027 15.02.2027');
+assert.equal(fmt(addMonths(new Date(2027, 0, 31), 60)), '31.01.2032');
+
+// Sums add up to the som for any price, markup and term, and so does the contract that stores only the percent
+for (let i = 0; i < 20000; i++) {
+  const price = 1 + ((i * 7919) % 150000), months = 1 + (i % 60), total = price + ((i * 104729) % (price * 2));
+  const parts = splitSum(total, months);
+  assert.equal(parts.length, months);
+  assert.equal(parts.reduce((s, x) => s + x, 0), total);
+  assert.ok(parts.every((x) => x >= 0));
+  assert.equal(contractTotal({ phonePrice: price, markupPercent: markupFor(price, total) }), total);
+}
+assert.equal(markupFor(60000, 69000), 15);
+
+// Editing after a part payment. Terms as the form sends them
+const terms = (x: ClientInstallment, over = {}) => ({ phonePrice: x.phonePrice, markupPercent: x.markupPercent, months: x.payments.length, firstDate: x.payments[0].date, ...over });
+const edited = (x: ClientInstallment, over = {}) => { const r = editContract(x, terms(x, over)); assert.notEqual(typeof r, 'string', String(r)); return r as ClientInstallment; };
+const open = (x: ClientInstallment) => x.payments.filter((p) => p.status === 'pending').reduce((s, p) => s + p.amount, 0);
+assert.deepEqual(edited(p1), p1); // saved without changes: nothing moves, the payment can still be cancelled
+assert.ok(lastUndoable(edited(p1)));
+const dearer = edited(p1, { phonePrice: 31000 }); // 37 200 - 15 000 paid
+assert.deepEqual([dearer.totalRemaining, open(dearer)], [22200, 22200]);
+assert.deepEqual(dearer.payments[0], p1.payments[0]);
+assert.equal(dearer.paymentLog, p1.paymentLog);
+assert.equal(contractStatus(dearer, today).paid, contractStatus(p1, today).paid);
+const longer = edited(p1, { months: 5 });
+assert.deepEqual([longer.totalRemaining, open(longer), longer.payments.length], [21000, 21000, 5]);
+assert.deepEqual(longer.payments.map((p) => p.date), ['01.11.2026', '10.12.2026', '01.01.2027', '01.02.2027', '01.03.2027']);
+const shorter = edited(p1, { months: 2 });
+assert.deepEqual(shorter.payments.map((p) => [p.amount, p.status]), [[12000, 'paid'], [21000, 'pending']]);
+const moved = edited(p1, { firstDate: '31.12.2026' });
+assert.deepEqual(moved.payments.map((p) => [p.date, p.amount]), [['01.11.2026', 12000], ['31.01.2027', 9000], ['28.02.2027', 12000]]);
+const fromJan31 = { ...c, totalRemaining: 36000, payments: makeSchedule(36000, 3, new Date(2027, 0, 31)) };
+assert.deepEqual(edited(fromJan31, { months: 5 }).payments.map((p) => p.date), ['28.02.2027', '31.03.2027', '30.04.2027', '31.05.2027', '30.06.2027']);
+assert.match(editContract(p1, terms(p1, { months: 1 })) as string, /не меньше 2 мес/);
+assert.match(editContract(p1, terms(p1, { phonePrice: 10000 })) as string, /уже внёс 15\s000 сом/);
+assert.deepEqual([edited(p1, { phonePrice: 12500 }).totalRemaining, edited(p1, { phonePrice: 12500 }).payments.length], [0, 1]); // exactly paid off
+
+// Old contracts: no history, a percent rounded so that it is 10 som off the schedule. They open, count and save as before
+const { paymentLog: _none, ...old } = { ...p1, markupPercent: 29.2, phonePrice: 60000, totalRemaining: 21000, paymentLog: undefined };
+assert.deepEqual(edited(old as ClientInstallment), old);
+assert.equal(edited(old as ClientInstallment, { months: 6 }).totalRemaining, 21000);
+const rounded = { ...c, phonePrice: 85000, markupPercent: 11.8, totalRemaining: 95000, payments: makeSchedule(95000, 5, today) }; // 85 000 + 10 000, nothing paid
+assert.deepEqual([edited(rounded, { phonePrice: 90000 }).totalRemaining, open(edited(rounded, { phonePrice: 90000 }))], [100620, 100620]);
+assert.equal(edited(applyPayment(rounded, 5000, 'kassa', today), { phonePrice: 90000 }).totalRemaining, 95620);
+
+// Check of the live base: silent on correct contracts, speaks up when the sums do not follow
+for (const good of [c, p1, p2, u2, u1, both, dearer, longer, shorter, moved, applyPayment(dearer, 5000, 'kassa', today), edited(p1, { phonePrice: 25000 }), rounded, applyPayment(rounded, 5000, 'kassa', today), old as ClientInstallment, done]) assert.deepEqual(balanceProblems(good), []);
+assert.equal(balanceProblems({ ...p1, totalRemaining: 24000, payments: [p1.payments[0], pay('10.12.2026', 12000), pay('01.01.2027', 12000)] }).length, 1); // the old "resave" bug
+assert.equal(balanceProblems({ ...c, totalRemaining: 35000 }).length, 1);
+assert.equal(balanceProblems({ ...p2, totalRemaining: 21000, payments: p1.payments }).length, 1); // a payment is in the history but not in the remaining sum
 
 console.log('contract: all checks passed');

@@ -7,6 +7,22 @@ export const parseDot = (s: string) => {
 };
 export const fmt = (d: Date) => d.toLocaleDateString('ru-RU');
 
+// Contract sum everywhere in the app: price + markup, whole som.
+export const contractTotal = (c: Pick<ClientInstallment, 'phonePrice' | 'markupPercent'>) =>
+  Math.round(c.phonePrice * (1 + c.markupPercent / 100));
+
+// What the history says was paid (cancelled payments do not count); payments before 10.12.2026 left no history.
+const paidByHistory = (c: ClientInstallment) => (c.paymentLog ?? []).reduce((s, e) => s + (e.cancelledAt ? 0 : e.amount), 0);
+// Contracts made before 29.12.2026 keep the percent rounded to 0.1, so their own sum may be some som off.
+const roundingOf = (c: ClientInstallment) => 1 + c.phonePrice * 0.0005;
+
+// What the client has paid: total minus remaining, or the exact history when the two differ only by that rounding.
+export function paidSum(c: ClientInstallment) {
+  const byContract = contractTotal(c) - c.totalRemaining;
+  const byHistory = paidByHistory(c);
+  return Math.abs(byContract - byHistory) <= roundingOf(c) ? byHistory : byContract;
+}
+
 export interface ContractStatus {
   total: number; // сумма договора, считается как в приложении: цена + наценка
   paid: number;
@@ -20,7 +36,7 @@ export interface ContractStatus {
 
 export function contractStatus(c: ClientInstallment, today: Date): ContractStatus {
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const total = Math.round(c.phonePrice * (1 + c.markupPercent / 100));
+  const total = contractTotal(c);
   const closed = c.totalRemaining === 0;
   const pending = closed ? [] : c.payments.filter((p) => p.status === 'pending');
   const overdue = pending.filter((p) => parseDot(p.date) < start);
@@ -102,6 +118,30 @@ export function paymentsReport(clients: ClientInstallment[], shopName: (tenantId
     e.amount, e.remainingAfter, e.by, e.cancelledAt ? 'Отменён' : 'Принят',
     e.cancelledAt ? `${fmt(new Date(e.cancelledAt))} ${time(e.cancelledAt)}` : '', e.cancelledBy ?? '',
   ]);
+  return toCsv([head, ...rows]);
+}
+
+// Where the remaining sum does not follow from the schedule and the payment history. Only reads, changes nothing.
+// A payment fully overwritten by another device leaves no trace here: only the shop's own cash records show it.
+export function balanceProblems(c: ClientInstallment): string[] {
+  const problems: string[] = [];
+  const som = (n: number) => `${n.toLocaleString('ru-RU')} сом`;
+  const pending = c.payments.filter((p) => p.status === 'pending').reduce((s, p) => s + p.amount, 0);
+  if (Math.abs(pending - c.totalRemaining) >= 1) problems.push(`Неоплаченные платежи в графике ${som(pending)}, а остаток ${som(c.totalRemaining)}`);
+
+  // Holds after an honest change of price or term too: such a change moves the total and the remaining sum together
+  const counted = contractTotal(c) - c.totalRemaining;
+  const taken = paidByHistory(c);
+  if (taken - counted > roundingOf(c)) problems.push(`По истории внесено ${som(taken)}, а в остатке учтено только ${som(counted)}`);
+  return problems;
+}
+
+export function balanceReport(clients: ClientInstallment[], shopName: (tenantId?: string) => string) {
+  const head = ['Магазин', 'Дата договора', 'Фамилия', 'Имя', 'Модель телефона', 'Сумма договора, сом', 'Остаток сейчас, сом', 'Что не сходится'];
+  const rows = clients.flatMap((c) => balanceProblems(c).map((why) => [
+    shopName(c.tenantId), c.createdAt ? fmt(new Date(c.createdAt)) : '', c.lastName, c.firstName, c.phoneModel,
+    contractTotal(c), c.totalRemaining, why,
+  ]));
   return toCsv([head, ...rows]);
 }
 
