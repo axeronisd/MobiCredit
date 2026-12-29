@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import type { ClientInstallment } from '../types';
 import { layersOf, owedNow, paidCount } from '../plan';
+import { hasIcon, iconStands } from '../icon';
 import { day, type Term } from '../term';
 import { Ic, Mark, Mini, Notes, OkDot, Sheet, SheetHead, StackView, type IconName } from './parts';
 import { Labels, Pile, type Part } from './pile';
@@ -25,14 +26,11 @@ export interface WelcomeProps {
   onPerson: (c: ClientInstallment) => void;
 }
 
-// shortcut: only this device knows about its icon, keep it in the shop's record if it has to be the same everywhere
-const ICON = 'mc-icon';
-const opened = () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
 const nextOf = (c: ClientInstallment, today: Date) => layersOf(c, today).find((x) => x.state !== 'paid')?.date;
 
 export function Welcome(p: WelcomeProps) {
   const { wide, today, term, clients } = p;
-  const [icon, setIcon] = useState(() => opened() || !!localStorage.getItem(ICON)), [how, setHow] = useState(false);
+  const [icon, setIcon] = useState(hasIcon), [how, setHow] = useState(false);
   const steps: { id: string; icon: IconName; title: string; about: string; short: string; done: React.ReactNode; go: () => void }[] = [
     { id: 'btn_step_contract', icon: 'plus', title: 'Оформить первую рассрочку', about: 'График посчитается сам', short: 'Рассрочка', done: clients.length > 0 && 'Первая рассрочка оформлена', go: p.onNew },
     { id: 'btn_step_cashier', icon: 'staff', title: 'Добавить кассира', about: 'Будет принимать платежи', short: 'Кассир', done: p.cashier && `Кассир добавлен: ${p.cashier}`, go: p.onStaff },
@@ -75,11 +73,11 @@ export function Welcome(p: WelcomeProps) {
     <Sheet label="Иконка на телефоне" className="form" onClose={() => setHow(false)}>
       <SheetHead title="Иконка на телефоне" onClose={() => setHow(false)} />
       <h3>iPhone, Safari</h3>
-      <ol className="stp"><li><i>1</i><span>Нажмите «Поделиться»</span></li><li><i>2</i><span>«На экран Домой», затем «Добавить»</span></li></ol>
+      <ol className="stp"><li><i>1</i><span>Нажмите «Поделиться», на новых iPhone сначала три точки внизу</span></li><li><i>2</i><span>«На экран Домой», затем «Добавить»</span></li></ol>
       <h3>Android, Chrome</h3>
       <ol className="stp"><li><i>1</i><span>Нажмите три точки <Ic n="dots" s={20} /> вверху справа</span></li><li><i>2</i><span>«Добавить на главный экран»</span></li></ol>
       {wide && <p className="mut sm">Сделать это нужно на самом телефоне: откройте там {location.host}.</p>}
-      <button type="button" className="btn xl" id="btn_icon_done" onClick={() => { localStorage.setItem(ICON, '1'); setIcon(true); setHow(false); }}>Иконка стоит</button>
+      <button type="button" className="btn xl" id="btn_icon_done" onClick={() => { iconStands(); setIcon(true); setHow(false); }}>Иконка стоит</button>
     </Sheet>
   );
 

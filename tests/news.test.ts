@@ -1,5 +1,6 @@
 // Run: node tests/news.test.ts  Who is greeted after the release, and whose page is an old one
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { windowFor } from '../src/news.ts';
 import { oldPages } from '../src/plan.ts';
 
@@ -32,3 +33,6 @@ assert.deepEqual(pages(paid('pay-2-ab12cd', '2026-12-30T06:00:00.000Z'), paid('p
 assert.deepEqual(pages(paid('pay-1', '2026-12-28T20:00:00.000Z')), []); // everybody's page was like that
 assert.deepEqual(oldPages([{ paymentLog: [paid('pay-1', '2026-12-30T05:00:00.000Z')] }] as never, new Date('2027-01-07T12:00:00Z')), []); // a week without it
 console.log('news: ok');
+
+// Tabs of the previous site opened before the move look for this title and then leave (src/main.tsx of main)
+assert(readFileSync(new URL('../old/index.html', import.meta.url), 'utf8').includes('<title>MobileCredit переехал</title>'), 'the page of the old address has lost the title');

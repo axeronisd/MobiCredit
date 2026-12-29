@@ -153,6 +153,13 @@ export function Sheet({ label, onClose, locked, className = '', children }: {
   );
 }
 
+// A window that comes by itself: a finger already on its way to the page under it presses nothing here
+export function useLate() {
+  const born = useRef(0);
+  useEffect(() => { born.current = performance.now(); }, []);
+  return (act: () => void) => () => { if (performance.now() - born.current > 500) act(); };
+}
+
 export const SheetHead = ({ title, sub, art, onClose, locked }: { title: string; sub?: React.ReactNode; art?: React.ReactNode; onClose: () => void; locked?: boolean }) => (
   <header>
     <div><h2>{title}</h2>{sub && <p className="mut">{sub}</p>}</div>{art}

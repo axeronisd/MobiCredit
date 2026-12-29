@@ -1,9 +1,9 @@
 // Once after the release: what is new, and for the owner of a shop the terms. Put off, the terms come back alone.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { DOCS } from '../legal';
 import { SITE } from '../move';
 import { draw } from '../stack';
-import { Ic, Mark, Note, Sheet, StackView, type IconName } from './parts';
+import { Ic, Mark, Note, Sheet, StackView, useLate, type IconName } from './parts';
 import './news.css';
 
 export interface NewsProps {
@@ -20,12 +20,9 @@ export interface NewsProps {
 
 type Item = [IconName, string, string];
 const PILE = draw({ W: 62, ratio: 1.9, screen: true, gap: 11, layers: (['paid', 'paid', 'due', 'wait'] as const).map((state) => ({ state, h: 9 })) });
-const EARLY = 500; // the window comes by itself: a finger already on its way to the page under it presses nothing here
 
 export function News(p: NewsProps) {
-  const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false), born = useRef(0);
-  useEffect(() => { born.current = performance.now(); }, []);
-  const late = (act: () => void) => () => { if (performance.now() - born.current > EARLY) act(); };
+  const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false), late = useLate();
   const accept = late(async () => {
     if (busy) return;
     setBusy(true);

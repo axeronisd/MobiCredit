@@ -37,8 +37,9 @@ import { useTenants } from './tenants';
 import { termOf, today as bishkek, type Tenant } from './term';
 import { lastWays, serverNow, useWays } from './ways';
 import { useFreshPage } from './fresh';
+import { hasIcon, iconStands } from './icon';
 import { accept, agreementOf, EDITION, RELEASE, type Agreement } from './legal';
-import { windowFor, type Seen } from './news';
+import { justMoved, windowFor, type Seen } from './news';
 
 // Come later than the first screen: few people need them on a given day
 const Join = later(() => import('./ui/Join').then((m) => m.Join));
@@ -52,6 +53,7 @@ const ShopTerm = later(() => import('./ui/Admin').then((m) => m.ShopTerm)), NewS
 const Mail = later(() => import('./ui/Mail').then((m) => m.Mail));
 const Plan = later(() => import('./ui/Plan').then((m) => m.Plan));
 const Welcome = later(() => import('./ui/Welcome').then((m) => m.Welcome));
+const NewIcon = later(() => import('./ui/NewIcon').then((m) => m.NewIcon));
 const News = later(() => import('./ui/News').then((m) => m.News));
 
 // The page behind a letter from Firebase leads here
@@ -371,7 +373,10 @@ export default function App() {
     const key = `mc-news-${currentUser!.id}`;
     localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? '{}'), ...put }));
     setGreeting(null);
+    if (put.news && !iconed) setIconHow(true);
   };
+  // An icon put before the move opens the old address. Reminds until there is a new one; a new shop has that among its first steps
+  const [iconed, setIconed] = useState(() => hasIcon() || !matchMedia('(pointer: coarse)').matches), [iconHow, setIconHow] = useState(false);
 
   const [bill, setBill] = useState(cameBill);
   const forgetBill = () => { setBill(null); if (location.search) history.replaceState(null, '', location.pathname); };
@@ -954,6 +959,7 @@ export default function App() {
   const people = currentUser && { users: staffHere, me: currentUser, wide, onAdd: () => setAdding(true), onDelete: handleDeleteUserAccount, onPassword: () => setChangingPassword(true),
     ...(currentUser.role === 'manager' && ways?.launched && { onMail: () => setMailing(currentUser.login) }) };
   const loaded = usersLoaded && clientsLoaded && (tenants.ready || !ways?.launched);
+  const oldIcon = !iconed && !wide && !!currentUser && currentUser.role !== 'admin' && loaded && !tenant && justMoved(RELEASE, serverNow());
   // Greets on the first screen, over nothing and never in the middle of a payment
   const canGreet = !!currentUser && authReady && loaded && !off && !saving && activeTab === 'home' && view === 'list' && agreed !== 'asking';
   useEffect(() => {
@@ -972,6 +978,7 @@ export default function App() {
   const notes = (
     <>
       {newer && mayReload && (atHome || tab === 'shops') && <p className="strip" role="status" id="newer_strip"><Ic n="again" s={22} /><span><b>Вышло обновление</b></span><button type="button" className="lnk" id="btn_reload" onClick={() => location.reload()}>Обновить</button></p>}
+      {oldIcon && atHome && <p className="strip" id="icon_strip"><Ic n="home" s={22} /><span>Поставьте <b>новую иконку</b> на телефон</span><button type="button" className="lnk" id="btn_icon_how" onClick={() => setIconHow(true)}>Показать</button></p>}
       {isAdmin && !atShops && <p className={atHome && term ? 'strip up' : 'strip'} id="shop_strip"><Ic n="shop" s={22} /><span>Вы смотрите магазин <b>{here}</b></span><button type="button" className="lnk" id="btn_leave_shop" onClick={() => enterShop('all')}>Выйти к{NB}списку</button></p>}
       {isAdmin && atHome && term && <p className="strip term" id="term_admin"><Ic n="cal" s={22} /><span>{cap(inWords(term, bishkek(serverNow())))}</span><button type="button" className="lnk" id="btn_admin_term" onClick={aboutTerm!.onPlan}>Изменить срок</button></p>}
       {atHome && aboutTerm && !(starting && term?.kind === 'trial' && term.left > 0) && <TermBar {...aboutTerm} />}
@@ -1108,6 +1115,7 @@ export default function App() {
         {greeting && currentUser && currentUser.role !== 'admin' && <News key={greeting} kind={greeting} role={currentUser.role} wide={wide} marks={!!contacts} mail={!!ways?.launched && !(auth.currentUser && mailOf(auth.currentUser))} free={!term || term.kind === 'free'} asks={agreed === null}
           onAccept={async () => { setAgreed(await accept(currentUser)); greeted({ news: RELEASE }); setToast('Условия приняты'); }}
           onClose={() => greeted({ news: RELEASE, ...(agreed === null && { later: serverNow() }) })} />}
+        {iconHow && oldIcon && <NewIcon login={currentUser.login} onDone={() => { iconStands(); setIconed(true); setIconHow(false); }} onClose={() => setIconHow(false)} />}
         {question && <Ask q={question} />}
         <div role="status">{toast && <p className="mc toast">{toast}</p>}</div>
       </div>
