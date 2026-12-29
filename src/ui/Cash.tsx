@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import type { ClientInstallment } from '../types';
 import { byDays, homeGroups, lastMonthTaken, monthPlan, stillOwed, sumOf, takenInMonth, takenOn, type Taken } from '../plan';
 import { tower, type StackLayer } from '../stack';
-import { Notes, OkDot, StackView } from './parts';
+import { BlueTop, Notes, OkDot, StackView } from './parts';
 import { fullName, longDate, MONTH, NB, pays, people, shortDate, som, time, WD, WEEKDAY } from './words';
 
 const dayOf = (today: Date, d: number) => new Date(today.getFullYear(), today.getMonth(), d);
@@ -90,6 +90,7 @@ export function CashPhone(p: CashProps) {
     <div className="cashp">
       <Notes />
       <div className="blue head" style={{ '--lit': (plan ? Math.min(1, got / plan) : 0).toFixed(2) } as React.CSSProperties}>
+        <BlueTop />
         <h1>Касса</h1>
         <p className="lab">Принято {isToday ? 'сегодня' : longDate(date)}</p>
         <p className="big">{som(sumOf(list))}<i> сом</i></p>

@@ -5,7 +5,7 @@ import { lastUndoable, phonesOf, reminderText, waNumber } from '../contract';
 import { lastReceipt } from '../notes';
 import { draw, tower } from '../stack';
 import { daysBetween, foldRows, layersOf, owedNow, paidBeforeLog, paidCount, todayToo, type Layer, type LayerState } from '../plan';
-import { Ic, Note, Notes, OkDot, StackView } from './parts';
+import { BlueTop, Ic, Note, Notes, OkDot, StackView } from './parts';
 import { Marks, ReceiptButton, useContact, waPhones } from './Remind';
 import { count, dateY, daysWord, deals, farYear, fullName, NB, pays, shortDate, som, telLink, time, waLink } from './words';
 
@@ -253,5 +253,5 @@ export function Accepted({ c, entry, earlier, today, slab, onBack, onUndo }: {
   );
   return slab
     ? <div className="slab blue acc" style={litOf(c)}>{body}</div>
-    : <main className="mc phone blue donep" style={litOf(c)}>{body}</main>;
+    : <main className="mc phone blue donep" style={litOf(c)}><BlueTop />{body}</main>;
 }

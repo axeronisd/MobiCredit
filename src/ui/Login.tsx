@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { draw } from '../stack';
 import { addMonths } from '../contract';
-import { Ic, Mark, Note, StackView } from './parts';
+import { BlueTop, Ic, Mark, Note, StackView } from './parts';
 import { daysWord, longDate, NB, waLink } from './words';
 import type { Ways } from '../ways';
 import './login.css';
@@ -46,6 +46,7 @@ export function Login({ wide, login, password, shown, busy, error, note, ways, o
   return (
     <main className={`mc login ${wide ? 'wide' : ''}`} id="login_card">
       <section className="blue cover">
+        {!wide && <BlueTop />}
         <div className="brand"><Mark s={34} /><b>MobileCredit</b></div>
         {wide ? (
           <div className="lay" style={{ aspectRatio: `${Math.round(big.w)}/${Math.round(big.h)}` }}>

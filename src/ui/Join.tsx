@@ -9,7 +9,7 @@ import { draw } from '../stack';
 import { day, plusDays, today } from '../term';
 import { serverNow, type Ways } from '../ways';
 import { GoogleLogo } from './Login';
-import { Field, Ic, Mark, Note, OkDot, StackView } from './parts';
+import { BlueTop, Field, Ic, Mark, Note, OkDot, StackView } from './parts';
 import { daysWord, NB, som, time } from './words';
 import './join.css';
 
@@ -45,6 +45,7 @@ function Frame({ p, step, set, su, onBack, onSubmit, children }: { p: JoinProps;
   return (
     <main className={`mc ${wide ? 'login wide' : 'auth'} ${su ? 'su' : ''}`} id="join_view">
       <section className={`blue cover ${set ? 'now' : ''}`} style={{ '--lit': (0.4 + step * (wide ? 0.3 : 0.15)).toFixed(2) } as React.CSSProperties}>
+        {!wide && <BlueTop />}
         <div className="brand">{wide ? <Mark s={34} /> : <button type="button" className="icb" id="btn_join_back" onClick={onBack} aria-label="Назад"><Ic n="back" /></button>}<b>MobileCredit</b></div>
         <div className="lay" style={{ aspectRatio: `${Math.round(d.w)}/${Math.round(d.h)}` }}>
           <StackView d={d} />
