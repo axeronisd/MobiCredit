@@ -4,7 +4,7 @@ import { contractStatus, contractTotal } from '../report';
 import { lastUndoable, reminderText, waNumber } from '../contract';
 import { draw, tower } from '../stack';
 import { daysBetween, foldRows, layersOf, owedNow, paidBeforeLog, paidCount, type Layer, type LayerState } from '../plan';
-import { Ic, Note, OkDot, StackView } from './parts';
+import { Ic, Note, Notes, OkDot, StackView } from './parts';
 import { count, dateY, daysWord, farYear, NB, pays, shortDate, som, time } from './words';
 
 export const fullName = (c: ClientInstallment) => `${c.lastName} ${c.firstName}`;
@@ -17,9 +17,10 @@ const PACK: Record<LayerState, (n: number) => string> = {
 };
 
 // Schedule and the phone cut into layers, one thing: each row stands against its layer, the first month is at the bottom.
-function Plan({ c, today }: { c: ClientInstallment; today: Date }) {
+// `fresh`: the contract is only being written, no month stands out yet.
+export function Plan({ c, today, fresh }: { c: ClientInstallment; today: Date; fresh?: boolean }) {
   const [opened, setOpened] = useState<ReadonlySet<LayerState>>(new Set());
-  const list = useMemo(() => layersOf(c, today), [c, today.toDateString()]);
+  const list = useMemo(() => layersOf(c, today).map((x) => (fresh && x.state !== 'late' ? { ...x, state: 'wait' as const } : x)), [c, today.toDateString()]);
   const rows = foldRows(list, opened);
   const n = list.length, some = opened.size > 0;
   const { d, at, pitch } = useMemo(() => {
@@ -174,6 +175,7 @@ export function ContractPhone(p: ContractProps) {
         {p.canEdit && <button type="button" className="icb" id="btn_contract_menu" onClick={p.onMenu} aria-label="Изменить или удалить договор"><Ic n="dots" /></button>}
       </header>
       <main>
+        <Notes />
         <ContractObject c={c} today={today} signedOn={p.signedOn} shop={p.shop} />
         <Message m={p.message} />
         <Actions c={c} today={today} onPrint={p.onPrint} />

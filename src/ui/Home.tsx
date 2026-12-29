@@ -6,7 +6,8 @@ import { draw } from '../stack';
 import { homeGroups, matches, owedNow, paidCount, stillOwed, sumOf, takenInMonth, takenOn, type GroupKey, type Person, type Taken } from '../plan';
 import { fullName, phonesOf, waLink } from './Contract';
 import { Bars, MonthHead } from './Cash';
-import { Ic, Mark, Mini, OkDot, Sheet, StackView, type IconName } from './parts';
+import { EmptyPhone, EmptyWide } from './Shell';
+import { Ic, Mark, Mini, Notes, OkDot, Sheet, SheetHead, StackView, type IconName } from './parts';
 import { count, daysWord, longDate, NB, pays, people, shortDate, som, WEEKDAY } from './words';
 
 export const GROUPS: [GroupKey, string, string][] = [['late', 'Просрочка', 'Вся просрочка'], ['today', 'Платят сегодня', 'Все, кто платит сегодня'], ['week', 'Ближайшие дни', 'Все ближайшие дни']];
@@ -66,6 +67,7 @@ export interface HomeProps {
   onNew: () => void;
   onAll: (k: GroupKey) => void;
   onReports: () => void;
+  onHelp: () => void;
   onSearch: (term: string) => void;
 }
 
@@ -93,30 +95,33 @@ export function HomePhone(p: HomeProps) {
     <>
       <header className="top">
         <Mark s={32} /><p><b>{p.title}</b><small>{WEEKDAY[p.today.getDay()]}, {longDate(p.today)}</small></p>
-        <button type="button" className="icb" onClick={() => p.onPick('find')} aria-label="Найти клиента"><Ic n="search" /></button>
+        {p.clients.length > 0 && <button type="button" className="icb" onClick={() => p.onPick('find')} aria-label="Найти клиента"><Ic n="search" /></button>}
       </header>
       <main id="clients_list">
-        <section className="blue day" style={{ '--lit': (all ? taken / all : 0).toFixed(2) } as React.CSSProperties} aria-label="Сегодня">
-          <StackView d={s} />
-          <h1 className="lab">Осталось собрать сегодня</h1>
-          <p className={left >= 1e6 ? 'big seven' : 'big'}>{som(left)}<i> сом</i></p>
-          <p className="pale">{dayText(waiting.length, got)}</p>
-          <p className="shelf"><OkDot /><span>Принято <b>{som(taken)}</b><i> из {som(all)}</i></span></p>
-        </section>
-        <div className="quick">{quick.map(([k, icon, t, go], i) => <button type="button" key={k} id={`quick_${k}`} className={i ? '' : 'main'} onClick={go}><Ic n={icon} s={26} /><span>{t}</span></button>)}</div>
-        {GROUPS.map(([k, title, more]) => {
-          const list = groups[k], most = k === 'today' ? 12 : 5;
-          return list.length > 0 && (
-            <section className="grp" key={k} id={`home_${k}`}>
-              <GroupHead k={k} title={title} list={list} />
-              <ul>{list.slice(0, most).map((x) => <Row key={x.c.id} p={x} today={p.today} shop={p.shopOf?.(x.c)} onOpen={() => p.onPerson(x.c)} />)}</ul>
-              {list.length > most && <button type="button" className="lnk allh" onClick={() => p.onAll(k)}>{more}, {people(list.length)}</button>}
-            </section>
-          );
-        })}
-        {!groups.late.length && !groups.today.length && !groups.week.length && (
-          <p className="tx">{p.clients.length ? 'Ни просрочки, ни платежей в ближайшие семь дней.' : p.canEdit ? 'Оформите первую рассрочку, и здесь появится, кто платит сегодня и кто опаздывает.' : 'Здесь появится, кто платит сегодня и кто опаздывает.'}</p>
-        )}
+        <Notes />
+        {!p.clients.length ? <EmptyPhone onNew={p.canEdit ? p.onNew : undefined} onHelp={p.onHelp} /> : <>
+          <section className="blue day" style={{ '--lit': (all ? taken / all : 0).toFixed(2) } as React.CSSProperties} aria-label="Сегодня">
+            <StackView d={s} />
+            <h1 className="lab">Осталось собрать сегодня</h1>
+            <p className={left >= 1e6 ? 'big seven' : 'big'}>{som(left)}<i> сом</i></p>
+            <p className="pale">{dayText(waiting.length, got)}</p>
+            <p className="shelf"><OkDot /><span>Принято <b>{som(taken)}</b><i> из {som(all)}</i></span></p>
+          </section>
+          <div className="quick">{quick.map(([k, icon, t, go], i) => <button type="button" key={k} id={`quick_${k}`} className={i ? '' : 'main'} onClick={go}><Ic n={icon} s={26} /><span>{t}</span></button>)}</div>
+          {GROUPS.map(([k, title, more]) => {
+            const list = groups[k], most = k === 'today' ? 12 : 5;
+            return list.length > 0 && (
+              <section className="grp" key={k} id={`home_${k}`}>
+                <GroupHead k={k} title={title} list={list} />
+                <ul>{list.slice(0, most).map((x) => <Row key={x.c.id} p={x} today={p.today} shop={p.shopOf?.(x.c)} onOpen={() => p.onPerson(x.c)} />)}</ul>
+                {list.length > most && <button type="button" className="lnk allh" onClick={() => p.onAll(k)}>{more}, {people(list.length)}</button>}
+              </section>
+            );
+          })}
+          {!groups.late.length && !groups.today.length && !groups.week.length && (
+            <p className="tx">Ни просрочки, ни платежей в ближайшие семь дней.</p>
+          )}
+        </>}
       </main>
     </>
   );
@@ -126,8 +131,10 @@ export function HomeWide(p: HomeProps) {
   const { groups, month, got, taken, left } = useHome(p), waiting = groups.today.filter((x) => !x.done).length;
   const [term, setTerm] = useState('');
   const open = p.clients.filter((c) => c.totalRemaining > 0), debt = open.reduce((s, c) => s + c.totalRemaining, 0);
+  if (!p.clients.length) return <EmptyWide onNew={p.canEdit ? p.onNew : undefined} onHelp={p.onHelp} />;
   return (
     <main className="mc" id="clients_list">
+      <Notes />
       <header className="dh">
         <div className="now">
           <h1 className="lab">Осталось собрать сегодня</h1>
@@ -201,7 +208,7 @@ export function Picker({ kind, clients, today, shopOf, onPerson, onClose }: {
   const shown = GROUPS.filter(([k]) => (kind === 'remind' ? k !== 'week' : true) && groups[k].length);
   return (
     <Sheet label={title} onClose={onClose} className="tall">
-      <header><div><h2>{title}</h2></div><button type="button" className="icb" onClick={onClose} aria-label="Закрыть"><Ic n="close" /></button></header>
+      <SheetHead title={title} onClose={onClose} />
       <label className="srch"><Ic n="search" s={20} /><span className="sr">Найти клиента</span><input id="pick_search" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Имя, телефон или IMEI" enterKeyHint="search" autoFocus={kind === 'find'} /></label>
       {kind === 'remind' && <p className="mut hint">Откроется WhatsApp с готовым текстом, отправите вы сами.</p>}
       <div className="scr">

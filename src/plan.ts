@@ -1,6 +1,6 @@
 // What the screens show, counted from contracts. Only reads: money is changed in contract.ts and firebase.ts.
 import type { ClientInstallment, PaymentLogEntry } from './types';
-import { contractStatus, paidSum, parseDot } from './report.ts';
+import { contractStatus, contractTotal, paidSum, parseDot } from './report.ts';
 import { dueWithin } from './contract.ts';
 
 const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -125,10 +125,22 @@ export function lastMonthTaken(clients: ClientInstallment[], today: Date) {
 export function matches(c: ClientInstallment, term: string) {
   const text = `${c.firstName} ${c.lastName} ${c.firstName} ${c.phoneModel} ${c.imei} ${c.inn} ${c.phone || ''}`.toLowerCase();
   const q = term.trim().toLowerCase();
-  // A phone may be typed without the spaces it is stored with
-  return text.includes(q) || (/^[\d\s+()-]{3,}$/.test(q) && text.replace(/[^\d,]/g, '').includes(q.replace(/\D/g, '')));
+  // Words may come in any order («Иванов iPhone»); a phone may be typed without the spaces it is stored with
+  return text.includes(q) || (/\p{L}/u.test(q) && q.split(/\s+/).every((w) => text.includes(w))) || (/^[\d\s+()-]{3,}$/.test(q) && text.replace(/[^\d,]/g, '').includes(q.replace(/\D/g, '')));
 }
 
 // Paid before the history began (10.12.2026): the sum is known, the date and the cashier are not.
 export const paidBeforeLog = (c: ClientInstallment) =>
   Math.max(0, paidSum(c) - (c.paymentLog ?? []).reduce((s, e) => s + (e.cancelledAt ? 0 : e.amount), 0));
+
+export interface ShopTotals { deals: number; left: number; all: number; late: number; lateSum: number }
+// Sums of every shop for the admin. Contracts without a shop come under an empty key: they must not get lost.
+export function shopTotals(clients: ClientInstallment[], today: Date): Map<string, ShopTotals> {
+  const by = new Map<string, ShopTotals>();
+  for (const c of clients) {
+    const key = c.tenantId ?? '', s = contractStatus(c, today);
+    const t = by.get(key) ?? { deals: 0, left: 0, all: 0, late: 0, lateSum: 0 };
+    by.set(key, { deals: t.deals + 1, left: t.left + c.totalRemaining, all: t.all + contractTotal(c), late: t.late + (s.overdueCount ? 1 : 0), lateSum: t.lateSum + s.overdueSum });
+  }
+  return by;
+}

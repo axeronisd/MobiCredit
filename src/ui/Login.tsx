@@ -16,9 +16,10 @@ export interface LoginProps {
   onShow: () => void;
   onSubmit: (e: React.FormEvent) => void;
   onDemo: () => void;
+  onHelp: () => void;
 }
 
-export function Login({ wide, login, password, shown, busy, error, onLogin, onPassword, onShow, onSubmit, onDemo }: LoginProps) {
+export function Login({ wide, login, password, shown, busy, error, onLogin, onPassword, onShow, onSubmit, onDemo, onHelp }: LoginProps) {
   const big = useMemo(() => draw({
     W: 150, steps: 12, ratio: 1.95, gap: wide ? 32 : 26, lift: 12, screen: true,
     layers: Array.from({ length: 6 }, (_, i) => ({ state: i < 3 ? 'paid' : i === 3 ? 'due' : 'wait', h: 11 })),
@@ -28,7 +29,7 @@ export function Login({ wide, login, password, shown, busy, error, onLogin, onPa
   return (
     <main className={`mc login ${wide ? 'wide' : ''}`} id="login_card">
       <section className="blue cover">
-        <div className="brand"><Mark s={34} /><b>MobiCredit</b></div>
+        <div className="brand"><Mark s={34} /><b>MobileCredit</b></div>
         {wide ? (
           <div className="lay" style={{ aspectRatio: `${Math.round(big.w)}/${Math.round(big.h)}` }}>
             <StackView d={big} />
@@ -54,7 +55,7 @@ export function Login({ wide, login, password, shown, busy, error, onLogin, onPa
         <button className="btn xl" id="btn_signin" type="submit" disabled={busy}>{busy ? <><span className="spin" />Входим…</> : 'Войти'}</button>
         <div className="quiet">
           <button type="button" className="lnk" id="btn_demo_signin" onClick={onDemo} disabled={busy}>Посмотреть демо</button>
-          <a className="lnk" id="link_help_login" href="/help.html">Как пользоваться</a>
+          <button type="button" className="lnk" id="link_help_login" onClick={onHelp}>Как пользоваться</button>
         </div>
       </form>
     </main>

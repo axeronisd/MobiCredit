@@ -19,7 +19,7 @@ const WHO: [string, IconName, string, string][] = [
 
 // Phone numbers are invented and may belong to somebody, so nothing here calls, writes, prints or downloads
 let say = (_: string) => {};
-const OFF: [string, string][] = [['a[href^="tel:"]', 'Позвонит с телефона. В пробе звонки выключены: номера выдуманы.'], ['a[href*="wa.me"]', 'Откроет WhatsApp с готовым текстом. В пробе выключено: номера выдуманы.'], ['a[href$="help.html"]', 'Помощь будет в новом виде вместе с остальными экранами.']];
+const OFF: [string, string][] = [['a[href^="tel:"]', 'Позвонит с телефона. В пробе звонки выключены: номера выдуманы.'], ['a[href*="wa.me"]', 'Откроет WhatsApp с готовым текстом. В пробе выключено: номера выдуманы.']];
 document.addEventListener('click', (e) => {
   const off = OFF.find(([sel]) => (e.target as Element).closest?.(sel));
   if (off) { e.preventDefault(); e.stopPropagation(); say(off[1]); }
@@ -45,13 +45,13 @@ function Start() {
     <>
       {out && !form && (
         <main className="mc start">
-          <section className="blue"><p className="brand"><Mark s={30} /><b>MobiCredit</b></p><h1>Новый вид, проба</h1><p>Люди и суммы выдуманы, живая база не подключена. Нажимайте что угодно: обновите страницу, и всё вернётся.</p><StackView d={PIC} /></section>
+          <section className="blue"><p className="brand"><Mark s={30} /><b>MobileCredit</b></p><h1>Новый вид, проба</h1><p>Люди и суммы выдуманы, живая база не подключена. Нажимайте что угодно: обновите страницу, и всё вернётся.</p><StackView d={PIC} /></section>
           <div>
             <h2>Кем войти?</h2>
             <ul>{WHO.map(([l, i, t, s]) => <li key={l}><button type="button" id={`as_${l}`} disabled={busy} onClick={() => go(l)}><Ic n={i} /><span><b>{t}</b><small>{s}</small></span><Ic n="next" s={20} /></button></li>)}</ul>
             <label className="cut"><input type="checkbox" checked={cut} onChange={(e) => setCut(e.target.checked)} />Показать, как всё выглядит без интернета</label>
             <button type="button" className="lnk" onClick={() => setForm(true)}>Посмотреть экран входа</button>
-            <p className="mut">Сюда возвращает кнопка «Выйти». В новом виде пока вход, главная, договор, платёж и касса. Клиенты, отчёты и сотрудники ещё в старом.</p>
+            <p className="mut">Сюда возвращает кнопка «Выйти». В новом виде всё, кроме отчётов: они ещё в старом.</p>
           </div>
         </main>
       )}

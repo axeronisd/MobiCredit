@@ -3,7 +3,7 @@ import type { ClientInstallment } from '../types';
 import { byDays, homeGroups, lastMonthTaken, monthPlan, stillOwed, sumOf, takenInMonth, takenOn, type Taken } from '../plan';
 import { tower, type StackLayer } from '../stack';
 import { fullName } from './Contract';
-import { OkDot, StackView } from './parts';
+import { Notes, OkDot, StackView } from './parts';
 import { longDate, MONTH, NB, pays, people, shortDate, som, time, WD, WEEKDAY } from './words';
 
 const dayOf = (today: Date, d: number) => new Date(today.getFullYear(), today.getMonth(), d);
@@ -79,6 +79,7 @@ export function CashPhone(p: CashProps) {
   const { day, setDay, month, got, plan, prev, date, list, isToday, title } = useCash(p);
   return (
     <div className="cashp">
+      <Notes />
       <div className="blue head" style={{ '--lit': (plan ? Math.min(1, got / plan) : 0).toFixed(2) } as React.CSSProperties}>
         <h1>Касса</h1>
         <p className="lab">Принято {isToday ? 'сегодня' : longDate(date)}</p>
@@ -106,6 +107,7 @@ export function CashWide(p: CashProps) {
   const { day, setDay, month, got, plan, prev, list, title } = useCash(p);
   return (
     <main className="mc cashw">
+      <Notes />
       <header className="ch"><h1>Касса</h1><p className="mut">{WEEKDAY[p.today.getDay()]}, {longDate(p.today)}</p></header>
       <Goal big got={got} plan={plan} prev={prev} today={p.today} />
       <section className="mon tall"><Bars today={p.today} taken={month} tip scale day={day} onDay={setDay} /></section>
