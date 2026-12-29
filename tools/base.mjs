@@ -1,7 +1,8 @@
 // Work with the base from outside the service: moving it, saving what was written after a restored minute, closing it, taking all sign-ins back.
 // Needs only Node and somebody signed in to gcloud (https://shell.cloud.google.com has both). Prints numbers, never a client's name.
 //   node tools/base.mjs copy FROM TO [--since=2027-01-20T18:00+06:00] [--list=file] [--lose=N] [--go]
-//   node tools/base.mjs closed [--all]             rules under which nobody writes (--all: nor reads), and the command that publishes them
+//   node tools/base.mjs closed [BASE] [--all]      rules under which nobody writes (--all: nor reads), and the command that publishes them;
+//                                                  after a move name the old base, the settings already name the new one
 //   node tools/base.mjs moved                      how many sign-ins have come over from the old address, and logins that have not
 //   node tools/base.mjs revoke --go                everybody signs in with the password again
 import { execSync } from 'node:child_process';
@@ -86,12 +87,12 @@ export async function copy(from, to, { since, list, lose, go } = {}) {
 
 // Reading stays: a shop sees its contracts and debts while the base is being copied
 export const closed = (rules, forAll) => rules.replace(/allow ([a-z, ]+): if ([^;]+);/g, (_, what, when) => (!forAll && /\bread\b/.test(what) ? `allow read: if ${when};` : 'allow read, write: if false;'));
-function close(forAll) {
-  const out = new URL('dist-closed/', root), firestore = JSON.parse(readFileSync(new URL('firebase.json', root), 'utf8')).firestore;
+function close(database, forAll) {
+  const out = new URL('dist-closed/', root), firestore = [{ database, rules: 'firestore.rules' }];
   mkdirSync(out, { recursive: true });
   writeFileSync(new URL('firestore.rules', out), closed(readFileSync(new URL('firestore.rules', root), 'utf8'), forAll));
   writeFileSync(new URL('firebase.json', out), JSON.stringify({ firestore }));
-  return `Правила готовы: ${forAll ? 'никто не читает и не пишет' : 'все читают, никто не пишет'}. Ничего не изменено. Опубликовать:
+  return `База ${database}. Правила готовы: ${forAll ? 'никто не читает и не пишет' : 'все читают, никто не пишет'}. Ничего не изменено. Опубликовать:
 npx -y firebase-tools@13 deploy --config dist-closed/firebase.json --project ${live.projectId} --only firestore
 Открыть обратно: консоль Firebase, Rules, история, прошлая версия, Restore.`;
 }
@@ -119,7 +120,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values: o, positionals: [what, ...bases] } = parseArgs({ allowPositionals: true, options: { since: { type: 'string' }, list: { type: 'string' }, lose: { type: 'string' }, go: { type: 'boolean' }, all: { type: 'boolean' } } });
   try {
     const answer = what === 'copy' ? await copy(...bases, o) : what === 'revoke' ? await revoke(o.go) : what === 'moved' ? await moved(bases[0] ?? live.firestoreDatabaseId)
-      : what === 'closed' ? close(o.all) : 'Команды: copy, closed, moved, revoke. Подробности вверху этого файла.';
+      : what === 'closed' ? close(bases[0] ?? live.firestoreDatabaseId, o.all) : 'Команды: copy, closed, moved, revoke. Подробности вверху этого файла.';
     console.log(answer);
     if (!o.go && (what === 'copy' || what === 'revoke')) console.log('Ничего не изменено. Сделать: та же команда с --go.');
   } catch (e) {

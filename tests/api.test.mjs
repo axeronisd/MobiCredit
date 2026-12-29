@@ -8,7 +8,7 @@ const pem = (k, type) => k.export({ type, format: 'pem' });
 Object.assign(process.env, {
   FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080', FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099',
   GCLOUD_PROJECT: 'demo-mobicredit',
-  SUPPORT_WHATSAPP: '+996 555 000 111', FINIK_API_KEY: 'f-key', FINIK_ACCOUNT_ID: 'our-account', FINIK_PRIVATE_KEY: pem(shopKeys.privateKey, 'pkcs8').replace(/\n/g, '\\n'),
+  SUPPORT_WHATSAPP: '+996 555 000 111', FINIK_API_KEY: 'f-key\n', FINIK_ACCOUNT_ID: 'our-account', FINIK_PRIVATE_KEY: pem(shopKeys.privateKey, 'pkcs8').replace(/\n/g, '\\n'),
 });
 
 const SITE = 'https://shop.test';

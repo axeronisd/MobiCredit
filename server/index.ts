@@ -239,7 +239,8 @@ async function pay(request: Request, url: URL, body: any) {
   const id = randomUUID();
   await db.doc(`billing/${id}`).create({ tenantId, period: body.period, som: plan.som, status: 'new', by: uid, at: Timestamp.now() });
   const order = { Amount: plan.som, CardType: 'FINIK_QR', PaymentId: id, RedirectUrl: `${url.origin}/?paid=${id}`, Data: { accountId: env.FINIK_ACCOUNT_ID, name_en: 'MobileCredit', webhookUrl: `${url.origin}/api/finik`, description: body.period === 'year' ? 'Подписка на год' : 'Подписка на месяц' } };
-  const headers = { 'x-api-key': env.FINIK_API_KEY!, 'x-api-timestamp': String(Date.now()) };
+  // A line break pasted along with the key would be signed but not sent, and Finik would refuse
+  const headers = { 'x-api-key': env.FINIK_API_KEY!.trim(), 'x-api-timestamp': String(Date.now()) };
   const signature = createSign('SHA256').update(finikText('/v1/payment', FINIK_HOST, headers, order)).sign(env.FINIK_PRIVATE_KEY!.replace(/\\n/g, '\n'), 'base64');
   // Hosting itself gives up after a minute, with a page of its own
   const answer = await fetch(`https://${FINIK_HOST}/v1/payment`, { method: 'POST', headers: { ...headers, signature, 'content-type': 'application/json' }, body: JSON.stringify(order), redirect: 'manual', signal: AbortSignal.timeout(20_000) }).catch((e) => { console.error('Finik is silent:', e); return null; });

@@ -73,6 +73,8 @@ await check('closed base: a shop reads its contracts, nobody writes', async () =
   await publish(rules); await setDoc(doc(db, 'clients', 'own'), own);
   await publish(closed(rules)); assert.ok((await getDoc(doc(db, 'clients', 'own'))).exists()); await assert.rejects(setDoc(doc(db, 'clients', 'own'), { ...own, totalRemaining: 0 }), { code: 'permission-denied' });
   assert.ok(!/allow (?!read: if|read, write: if false;)/.test(closed(rules)));
+  assert.match(execFileSync(process.execPath, [path.join(root, 'tools/base.mjs'), 'closed', 'old-one'], { encoding: 'utf8' }), /База old-one[^]*--only firestore\n/);
+  assert.equal(JSON.parse(readFileSync(path.join(root, 'dist-closed/firebase.json'), 'utf8')).firestore[0].database, 'old-one'); // not the one from the settings
   await publish(closed(rules, true)); await assert.rejects(getDocFromServer(doc(db, 'clients', 'own')), { code: 'permission-denied' });
 });
 await check('who has not come over, and everybody out at once', async () => {
