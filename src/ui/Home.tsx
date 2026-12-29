@@ -78,7 +78,7 @@ export function useHome(p: Pick<HomeProps, 'clients' | 'today' | 'just'>) {
 }
 
 const dayText = (waiting: number, got: Taken[]) =>
-  waiting ? `${people(waiting)} ${waiting % 10 === 1 && waiting % 100 !== 11 ? 'платит' : 'платят'} сегодня` : got.length ? 'На сегодня всё собрано' : 'Сегодня по графику никто не платит';
+  waiting ? `${people(waiting)} ${waiting % 10 === 1 && waiting % 100 !== 11 ? 'платит' : 'платят'} сегодня` : got.length ? 'На сегодня всё собрано' : 'Сегодня никто не платит';
 
 export function HomePhone(p: HomeProps) {
   const { groups, got, taken, left } = useHome(p), all = taken + left, waiting = groups.today.filter((x) => !x.done);

@@ -1,0 +1,18 @@
+/* The preview is built from its own folder, so Tailwind is told where the classes are */
+@import "../src/index.css";
+@source "../src";
+.start{position:fixed;inset:0;z-index:90;background:#fff;overflow:auto}
+.start .stk{display:none}
+.start .blue{position:relative;overflow:hidden;padding:20px 20px 32px;--light:70% 90% at 100% 0%}
+.start .brand{display:flex;align-items:center;gap:10px;font-size:20px}
+.start h1{font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1;margin:34px 0 10px}
+.start .blue p:last-child{max-width:34em;font-size:17px;line-height:1.45;color:var(--pale)}
+.start>div{max-width:640px;padding:22px 20px 40px}
+.start h2{font-size:20px;font-weight:700;margin-bottom:6px}
+.start li+li{border-top:1px solid #e3e8f3}
+.start li button{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;text-align:left}
+.start li span{flex:1} .start li b{display:block;font-weight:600;font-size:17px} .start li small{color:var(--mut);font-size:15px} .start li .ic:first-child{color:var(--blue)}
+.start .cut{display:flex;align-items:center;gap:12px;min-height:48px;margin-top:10px;font-size:16px} .start .cut input{width:22px;height:22px;flex:none;accent-color:var(--blue)}
+.start .lnk{min-height:48px;padding:0} .start .mut{margin-top:12px;font-size:15px;line-height:1.45}
+.mc.said{position:fixed;left:16px;right:16px;bottom:96px;z-index:99;max-width:440px;min-height:0;margin:auto;padding:14px 18px;border-radius:16px;background:var(--ink);color:#fff;font-size:16px;line-height:1.4}
+@media (min-width:1000px){.start{display:grid;grid-template-columns:1fr 1fr}.start .blue{padding:44px 56px}.start h1{font-size:52px;margin-top:72px}.start .stk{display:block;position:absolute;right:-40px;bottom:-40px;height:60%;width:auto}.start>div{align-self:center;padding:40px 56px}.mc.said{bottom:24px}}
