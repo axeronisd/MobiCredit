@@ -64,7 +64,7 @@ const cell = (v: Cell) => {
   let s: string;
   if (typeof v === 'object') s = `="${v.text.replace(/"/g, '""')}"`;
   else s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v; // a value must never start a formula
-  return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return /[",;\t\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 // Russian Excel opens UTF-8 CSV correctly with a BOM and ';' between columns.

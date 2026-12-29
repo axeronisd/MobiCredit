@@ -26,7 +26,11 @@ service cloud.firestore {
         && isNumeric(data.phonePrice)
         && isNumeric(data.markupPercent)
         && isNumeric(data.totalRemaining)
-        && data.payments is list;
+        && data.payments is list && data.payments.size() <= 120
+        && data.phonePrice >= 0 && data.phonePrice < 1000000000
+        && data.totalRemaining >= 0 && data.totalRemaining < 1000000000
+        && data.get('phone', '') is string && data.get('createdAt', '') is string
+        && data.get('paymentLog', []) is list;
     }
 
     // Who is asking: a signed-in Firebase Auth user with a profile users/{uid}.
@@ -72,6 +76,7 @@ service cloud.firestore {
         && (logBefore().size() == 0 || logAfter()[0:logBefore().size()] == logBefore())
         && !('cancelledAt' in logAfter()[logBefore().size()])
         && logAfter()[logBefore().size()].amount > 0
+        && logAfter()[logBefore().size()].at is string && logAfter()[logBefore().size()].by == me().login
         && logAfter()[logBefore().size()].before.totalRemaining == resource.data.totalRemaining
         && logAfter()[logBefore().size()].before.payments == resource.data.payments
         && logAfter()[logBefore().size()].remainingAfter == request.resource.data.totalRemaining
@@ -85,6 +90,8 @@ service cloud.firestore {
         && logBefore().removeAll(logAfter()).size() == 1
         && !('cancelledAt' in logBefore().removeAll(logAfter())[0])
         && logAfter().removeAll(logBefore())[0].diff(logBefore().removeAll(logAfter())[0]).affectedKeys().hasOnly(['cancelledAt', 'cancelledBy'])
+        && logAfter().removeAll(logBefore())[0].cancelledBy == me().login
+        && request.resource.data.payments == logBefore().removeAll(logAfter())[0].before.payments
         && request.resource.data.totalRemaining == logBefore().removeAll(logAfter())[0].before.totalRemaining;
     }
 
@@ -106,7 +113,8 @@ service cloud.firestore {
         && data.login is string && data.login.size() > 0 && data.login.size() <= 64
         && data.role in ['admin', 'manager', 'viewer', 'cashier']
         && data.tenantId is string && data.tenantId.size() > 0 && data.tenantId.size() <= 128
-        && data.createdAt is string;
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.keys().hasOnly(['id', 'login', 'role', 'tenantId', 'createdAt', 'passwordHash']);
     }
 
     // Users (logins): admin manages everyone, a shop manages only its staff (viewer, cashier).
@@ -152,11 +160,13 @@ service cloud.firestore {
     // the cashier changes only payments.
     match /clients/{clientId} {
       allow read: if isAdmin() || (hasProfile() && resource.data.tenantId == me().tenantId);
+      // The id inside is the id of the document: pages delete and change a contract by it
       allow create: if isValidId(clientId) && isValidClientInstallment(request.resource.data)
+        && request.resource.data.id == clientId && !('paymentLog' in request.resource.data)
         && canWriteTenant(request.resource.data.tenantId) && shopIsOpen(request.resource.data.tenantId);
       allow update: if isValidId(clientId) && isValidClientInstallment(request.resource.data)
         && ((canWriteTenant(resource.data.tenantId) && keepsHistory()) || isCashierPayment(resource.data.tenantId))
-        && request.resource.data.tenantId == resource.data.tenantId
+        && request.resource.data.tenantId == resource.data.tenantId && request.resource.data.id == resource.data.id
         && (logAfter().size() <= logBefore().size() || shopIsOpen(resource.data.tenantId));
       allow delete: if canWriteTenant(resource.data.tenantId);
     }
@@ -194,9 +204,11 @@ service cloud.firestore {
     }
 
     // Ideas and problems people send from the service. The author cannot read them back; only the admin reads.
+    // The id is {uid}-{UTC date}-{0..9}, so one person sends at most ten a day.
     match /feedback/{feedbackId} {
       allow read, delete: if isAdmin();
-      allow create: if isValidId(feedbackId) && hasProfile()
+      allow create: if hasProfile()
+        && feedbackId.matches(request.auth.uid + '-' + string(request.time.year()) + '-' + string(request.time.month()) + '-' + string(request.time.day()) + '-[0-9]')
         && request.resource.data.keys().hasOnly(['id', 'kind', 'text', 'uid', 'login', 'tenantId', 'at'])
         && request.resource.data.id == feedbackId
         && request.resource.data.kind in ['idea', 'problem']
@@ -204,7 +216,7 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.login == me().login
         && request.resource.data.tenantId == me().tenantId
-        && request.resource.data.at is string && request.resource.data.at.size() <= 40;
+        && request.resource.data.at.matches('^\\d{4}-\\d\\d-\\d\\dT[0-9:.]{8,12}Z$');
       allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
         && request.resource.data.readAt is string && request.resource.data.readAt.size() <= 40;
     }

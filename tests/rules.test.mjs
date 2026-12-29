@@ -154,7 +154,10 @@ await ok('history: shop takes the second payment', write(shopA, 69000, [one, two
 await denied('history: cancel with a wrong sum', write(cashA, 72000, [one, { ...two, ...mark }]));
 await ok('history: cancel the second payment', write(cashA, 71000, [one, { ...two, ...mark }]));
 await denied('history: take the cancel mark back', write(cashA, 69000, [one, two]));
-await ok('history: then cancel the first, which is not the last entry', write(shopA, 72000, [{ ...one, ...mark }, { ...two, ...mark }]));
+await denied('history: cancel signed with another login', write(shopA, 72000, [{ ...one, ...mark }, { ...two, ...mark }]));
+await denied('history: cancel that spoils the schedule', write(cashA, 72000, [{ ...one, ...mark }, { ...two, ...mark }], { payments: longSched }));
+await ok('history: then cancel the first, which is not the last entry', write(cashA, 72000, [{ ...one, ...mark }, { ...two, ...mark }]));
+await denied('history: payment signed with another login', write(cashA, 71500, [{ ...one, ...mark }, { ...two, ...mark }, took('m3', 500, 72000, 'shopa')]));
 await ok('history: payment after the cancelled ones', write(cashA, 71500, [{ ...one, ...mark }, { ...two, ...mark }, took('m3', 500, 72000, 'casha')]));
 await ok('history: shop changes the price and keeps the history', write(shopA, 80000, [{ ...one, ...mark }, { ...two, ...mark }, took('m3', 500, 72000, 'casha')], { phonePrice: 70000 }));
 await denied('history: staff takes a payment', write(staffA, 79000, [{ ...one, ...mark }, { ...two, ...mark }, took('m3', 500, 72000, 'casha'), took('m4', 1000, 80000, 'staffa')]));
@@ -167,6 +170,15 @@ const cancelled = [logEntry({ cancelledAt: '2026-12-10T10:05:00.000Z', cancelled
 await ok('shop: update own contract', () =>
   setDoc(doc(shopA.db, 'clients/cl-a'), contract('cl-a', 'usr-a', { totalRemaining: 60000, paymentLog: cancelled })));
 await ok('shop: create own contract', () => setDoc(doc(shopA.db, 'clients/cl-a2'), contract('cl-a2', 'usr-a')));
+{ // One spoiled contract must not break the pages of the admin, nor lead him to somebody else's contract
+  const make = (id, extra) => () => setDoc(doc(shopA.db, 'clients', id), contract(id, 'usr-a', extra));
+  await denied('spoiled: id inside points to a contract of another shop', make('cl-z', { id: 'cl-b' }));
+  await denied('spoiled: id changed later', () => setDoc(doc(shopA.db, 'clients/cl-a2'), contract('cl-b', 'usr-a')));
+  await denied('spoiled: born with a payment history', make('cl-z', { paymentLog: [took('m1', 1, 72001, 'shopa')] }));
+  await denied('spoiled: history is not a list', () => setDoc(doc(shopA.db, 'clients/cl-a2'), contract('cl-a2', 'usr-a', { paymentLog: 5 })));
+  for (const [name, bad] of Object.entries({ 'phone is a number': { phone: 5 }, 'date is a number': { createdAt: 5 }, 'negative sum': { totalRemaining: -1 }, 'huge price': { phonePrice: 1e12 }, '121 payments': { payments: Array(121).fill(sched('pending')[0]) } })) await denied(`spoiled: ${name}`, make('cl-z', bad));
+}
+await denied('shop: staff profile with extra fields', () => setDoc(doc(shopA.db, 'users/newstaff4'), { ...profile('newstaff4', 'x6', 'viewer', 'usr-a'), note: 'x'.repeat(1000) }));
 await denied('shop: read other shop contract', () => getDoc(doc(shopA.db, 'clients/cl-b')));
 await denied('shop: update other shop contract', () => setDoc(doc(shopA.db, 'clients/cl-b'), contract('cl-b', 'usr-b')));
 await denied('shop: create contract for other shop', () => setDoc(doc(shopA.db, 'clients/cl-a3'), contract('cl-a3', 'usr-b')));
@@ -243,20 +255,23 @@ await denied('gone: read after delete', () => getDoc(doc(gone.db, 'clients/cl-a'
   await denied('note: list of everything', () => getDocs(collection(cash.db, 'contacts')));
   await denied('contract itself still takes no marks from the cashier', () => setDoc(doc(cash.db, 'clients/cl-a'), { remindedAt: t }, { merge: true }));
 
-  const say = (who, login, tenantId, extra = {}, id = `fb-${login}`) => setDoc(doc(who.db, 'feedback', id), { id, kind: 'idea', text: 'Хочу поиск по дате', uid: who.uid, login, tenantId, at: t, ...extra });
+  const d = new Date(), day = `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}-${d.getUTCDate()}`, fb = (who, n = 0) => `${who.uid}-${day}-${n}`;
+  const say = (who, login, tenantId, extra = {}, id = fb(who)) => setDoc(doc(who.db, 'feedback', id), { id, kind: 'idea', text: 'Хочу поиск по дате', uid: who.uid, login, tenantId, at: t, ...extra });
   await ok('feedback: viewer sends', () => say(look, 'notelook', 'usr-a'));
   await ok('feedback: shop sends a problem', () => say(shopB, 'shopb', 'usr-b', { kind: 'problem' }));
-  await denied('feedback: under another login', () => say(cash, 'shopa', 'usr-a', {}, 'fb-1'));
-  await denied('feedback: under another shop', () => say(cash, 'notecash', 'usr-b', {}, 'fb-1'));
+  await denied('feedback: under another login', () => say(cash, 'shopa', 'usr-a'));
+  await denied('feedback: under another shop', () => say(cash, 'notecash', 'usr-b'));
   await denied('feedback: empty', () => say(cash, 'notecash', 'usr-a', { text: '' }));
   await denied('feedback: longer than 1000', () => say(cash, 'notecash', 'usr-a', { text: 'а'.repeat(1001) }));
   await denied('feedback: author cannot rewrite', () => say(look, 'notelook', 'usr-a', { text: 'другое' }));
-  await denied('feedback: author cannot read', () => getDoc(doc(look.db, 'feedback/fb-notelook')));
+  await denied('feedback: author cannot read', () => getDoc(doc(look.db, 'feedback', fb(look))));
   await denied('feedback: another shop cannot read', () => getDocs(collection(shopB.db, 'feedback')));
+  for (const [name, id] of [['eleventh of the day', fb(cash, 10)], ['another day', `${cash.uid}-2026-1-1-0`], ['under the number of another person', fb(look, 1)], ['any other id', 'fb-1']]) await denied(`feedback: ${name}`, () => say(cash, 'notecash', 'usr-a', {}, id));
+  await denied('feedback: date is not a date', () => say(cash, 'notecash', 'usr-a', { at: 'вчера' }));
   await denied('feedback: a stranger without a profile', () => say(anon, 'x', 'usr-a', { uid: 'x' }));
   await ok('feedback: admin reads all', async () => { const s = await getDocs(collection(admin.db, 'feedback')); if (s.size !== 2) throw new Error(`got ${s.size}`); });
-  await ok('feedback: admin marks as read', () => setDoc(doc(admin.db, 'feedback/fb-shopb'), { readAt: t2 }, { merge: true }));
-  await denied('feedback: admin cannot rewrite the text', () => setDoc(doc(admin.db, 'feedback/fb-shopb'), { text: 'x' }, { merge: true }));
+  await ok('feedback: admin marks as read', () => setDoc(doc(admin.db, 'feedback', fb(shopB)), { readAt: t2 }, { merge: true }));
+  await denied('feedback: admin cannot rewrite the text', () => setDoc(doc(admin.db, 'feedback', fb(shopB)), { text: 'x' }, { merge: true }));
 }
 
 // Nothing was lost on the way
