@@ -246,7 +246,7 @@ async function pay(request: Request, url: URL, body: any) {
   const answer = await fetch(`https://${FINIK_HOST}/v1/payment`, { method: 'POST', headers: { ...headers, signature, 'content-type': 'application/json' }, body: JSON.stringify(order), redirect: 'manual', signal: AbortSignal.timeout(20_000) }).catch((e) => { console.error('Finik is silent:', e); return null; });
   const page = answer?.headers.get('location');
   if (answer?.status !== 302 || !page) {
-    if (answer) console.error('Finik refused a payment:', answer.status, (await answer.text().catch(() => '')).slice(0, 200)); // 403 is a wrong FINIK_API_KEY, 401 a wrong signature
+    if (answer) console.error('Finik refused a payment:', answer.status, (await answer.text().catch(() => '')).slice(0, 200)); // 403 "Forbidden" is an unknown FINIK_API_KEY, 403 "Permission Denied" a known key and an account it may not use, 401 a wrong signature
     throw new Say(502, 'Финик не ответил. Деньги не списаны, попробуйте ещё раз.');
   }
   return json({ url: page });
