@@ -258,7 +258,7 @@
 .tbl small.x{display:block;font-size:13px;line-height:1.1;color:var(--mut)} .tbl td>.red:has(+.x){display:block;line-height:1.15}
 
 /* несколько просроченных месяцев: одна плашка, один долг */
-.plan .pk.late{height:28px;margin-top:-14px;border-radius:9px} .pk.late button{position:relative;height:28px;color:var(--red);font-weight:600} .pk.late button::after{content:"";position:absolute;inset:-8px 0} .pk.late .ic{color:var(--red)}
+.plan .pk.late{height:28px;margin-top:-14px;border-radius:9px} .pk.late button{position:relative;height:28px;color:var(--red);font-weight:600;font-size:14px;letter-spacing:-.02em;gap:0;white-space:nowrap} .pk.late button::after{content:"";position:absolute;inset:-8px 0} .pk.late .ic{color:var(--red)}
 .lates .late:not(.pk){height:calc(var(--p) + 1px);margin-top:calc(var(--p)/-2);line-height:var(--p);border-radius:0} .lates .late:not(.late + .late){border-radius:9px 9px 0 0} .lates .late:not(:has(+ .late)){border-radius:0 0 9px 9px} .lates .late:not(.late + .late):not(:has(+ .late)){border-radius:9px}
 
 /* касса на компьютере: график забирает высоту, таблица листается на своём месте */
