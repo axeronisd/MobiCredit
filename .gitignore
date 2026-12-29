@@ -8,6 +8,7 @@ dist-closed/
 changes.txt
 dist-server/
 firebase.site.json
+.firebase/
 coverage/
 .DS_Store
 *.log
