@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ClientInstallment } from '../types';
 import { draw, type Drawn, type StackLayer } from '../stack';
 import { layersOf } from '../plan';
@@ -118,10 +118,13 @@ export function Sheet({ label, onClose, locked, className = '', children }: {
   const ref = useRef<HTMLDialogElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
-  useEffect(() => {
-    ref.current?.showModal();
+  // Closed while still on the page: only then the browser gives the focus back to the button that opened it
+  useLayoutEffect(() => {
+    const win = ref.current!;
+    win.showModal();
     // The browser itself would put the focus on the first button, the cross
-    ref.current?.querySelector<HTMLElement>('[data-first]')?.focus();
+    win.querySelector<HTMLElement>('[data-first]')?.focus();
+    return () => win.close();
   }, []);
   return (
     <dialog
