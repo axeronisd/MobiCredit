@@ -203,7 +203,8 @@ service cloud.firestore {
         && isValidContact(contactId, request.resource.data) && signsOwn({}, request.resource.data);
       allow update: if worksWith(resource.data.tenantId) && request.resource.data.tenantId == resource.data.tenantId
         && isValidContact(contactId, request.resource.data) && signsOwn(resource.data, request.resource.data);
-      allow delete: if canWriteTenant(resource.data.tenantId);
+      // A contract is deleted together with its marks in one write, and most contracts have none
+      allow delete: if hasProfile() && (resource == null || canWriteTenant(resource.data.tenantId));
     }
 
     // Ideas and problems people send from the service. The author cannot read them back; only the admin reads.

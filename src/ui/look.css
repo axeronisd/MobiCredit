@@ -21,6 +21,8 @@
 .mut{color:var(--mut)} .red{color:var(--red)}
 .mc :focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 .mc.blue :focus-visible,.mc .blue :focus-visible{outline-color:#fff}
+/* a heading gets the focus only to be read aloud, it is not a button */
+.mc :is(h1,h2,p)[tabindex="-1"]:focus-visible{outline:0}
 .mc button,.mc a{touch-action:manipulation}
 
 /* ---- синяя поверхность: слева внизу глубокий ультрамарин, справа за предметом свет, между ними кобальт; сверху зерно ---- */

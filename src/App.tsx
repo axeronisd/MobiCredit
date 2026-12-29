@@ -28,7 +28,7 @@ import { EmptyClients, EmptySlab, EmptyWide, LoadingPhone, LoadingWide, More, Op
 import { later } from './ui/later';
 import { inShort, inWords, NoPay, Refuse, TermBar, type TermProps } from './ui/Term';
 import { cap, fullName, longDate, NB, ROLE_SHORT, som, time } from './ui/words';
-import { collection, doc, deleteDoc, onSnapshot, query, where, getDoc, getDocs } from 'firebase/firestore';
+import { collection, doc, deleteDoc, onSnapshot, query, where, getDoc, getDocs, writeBatch } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type OAuthCredential, type User } from 'firebase/auth';
 import { db, auth, handleFirestoreError, OperationType, changeContract, createContract, SaveError, loginToEmail, authPassword } from './firebase';
 import { ApiError, enter, enterWithGoogle, googleTrouble, inApp, joinGoogle, mailOf, noAnswer, realEmail, stepOf, tooOften } from './account';
@@ -619,8 +619,12 @@ export default function App() {
     })) return;
     if (off) return void tell('Договор не удалён', 'Нет связи с сервером. Повторите, когда она вернётся.');
     try {
-      await deleteDoc(doc(db, 'clients', c.id));
-      if (contacts?.has(c.id)) deleteDoc(doc(db, 'contacts', c.id)).catch((e) => console.error('Marks of a deleted contract stayed', e));
+      // The marks go in the same write, seen here or not: one may have come from another phone while the question was open.
+      // `null` = the published rules know no marks yet and would refuse the whole write
+      const gone = writeBatch(db);
+      gone.delete(doc(db, 'clients', c.id));
+      if (contacts) gone.delete(doc(db, 'contacts', c.id));
+      await gone.commit();
       closeClientCard();
       setToast('Договор удалён');
     } catch (e) {

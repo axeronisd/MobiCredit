@@ -3,7 +3,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from 'firebase/auth';
 import {
-  getFirestore, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, where,
+  getFirestore, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, deleteDoc, writeBatch, collection, query, where,
 } from 'firebase/firestore';
 
 const PROJECT = 'demo-mobicredit';
@@ -253,6 +253,16 @@ await denied('gone: read after delete', () => getDoc(doc(gone.db, 'clients/cl-a'
   await denied('note: a stranger without a profile', () => getDoc(doc(anon.db, 'contacts/cl-a')));
   await ok('note: list of own shop', async () => { const s = await getDocs(query(collection(cash.db, 'contacts'), where('tenantId', '==', 'usr-a'))); if (s.size !== 1) throw new Error(`got ${s.size}`); });
   await denied('note: list of everything', () => getDocs(collection(cash.db, 'contacts')));
+  // A contract and its marks go in one write, also when there are no marks
+  const whole = (who, id) => { const b = writeBatch(who.db); b.delete(doc(who.db, 'clients', id)); b.delete(doc(who.db, 'contacts', id)); return b.commit(); };
+  for (const id of ['cl-marked', 'cl-plain']) await seed(`clients/${id}`, contract(id, 'usr-a'));
+  await ok('note: reminder on a contract to delete', () => put(cash, 'cl-marked', note('cl-marked', 'usr-a', { remindedAt: t, remindedBy: 'notecash' })));
+  await denied('note: cashier deletes a contract with its marks', () => whole(cash, 'cl-marked'));
+  await denied('note: another shop deletes a contract with its marks', () => whole(shopB, 'cl-marked'));
+  await denied('note: a stranger deletes marks that are not there', () => deleteDoc(doc(anon.db, 'contacts/cl-plain')));
+  await ok('note: shop deletes a contract with its marks', () => whole(shopA, 'cl-marked'));
+  await ok('note: shop deletes a contract without marks', () => whole(shopA, 'cl-plain'));
+  await denied('note: no marks on a deleted contract', () => put(cash, 'cl-marked', note('cl-marked', 'usr-a', { remindedAt: t2, remindedBy: 'notecash' })));
   await denied('contract itself still takes no marks from the cashier', () => setDoc(doc(cash.db, 'clients/cl-a'), { remindedAt: t }, { merge: true }));
 
   const d = new Date(), day = `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}-${d.getUTCDate()}`, fb = (who, n = 0) => `${who.uid}-${day}-${n}`;
