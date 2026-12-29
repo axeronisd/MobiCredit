@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type { ClientInstallment, PaymentLogEntry } from '../types';
 import { contractStatus, parseDot } from '../report';
+import { dueWithin } from '../contract';
 import { draw } from '../stack';
 import { homeGroups, matches, owedNow, paidCount, stillOwed, sumOf, takenInMonth, takenOn, type GroupKey, type Person, type Taken } from '../plan';
 import { Bars, MonthHead } from './Cash';
@@ -69,14 +70,16 @@ export function useHome(p: Pick<HomeProps, 'clients' | 'today' | 'just'>) {
   const groups = useMemo(() => homeGroups(p.clients, p.today, p.just), [p.clients, day, p.just?.entry.id]);
   const month = useMemo(() => takenInMonth(p.clients, p.today), [p.clients, day]);
   const got = useMemo(() => takenOn(month, p.today), [month, day]);
-  return { groups, month, got, taken: sumOf(got), left: stillOwed(groups.today) };
+  // A late person with a payment today stands under «Просрочка», with both sums
+  const alsoLate = groups.late.some(({ c, done }) => done === undefined && dueWithin(c, p.today, 1).count > 0);
+  return { groups, month, got, alsoLate, taken: sumOf(got), left: stillOwed(groups.today) };
 }
 
-const dayText = (waiting: number, got: Taken[]) =>
-  waiting ? `${people(waiting)} ${waiting % 10 === 1 && waiting % 100 !== 11 ? 'платит' : 'платят'} сегодня` : got.length ? 'На сегодня всё собрано' : 'Сегодня никто не платит';
+const dayText = (waiting: number, got: Taken[], alsoLate: boolean) =>
+  waiting ? `${people(waiting)} ${waiting % 10 === 1 && waiting % 100 !== 11 ? 'платит' : 'платят'} сегодня` : alsoLate ? 'Сегодня платят только те, кто опаздывает' : got.length ? 'На сегодня всё собрано' : 'Сегодня никто не платит';
 
 export function HomePhone(p: HomeProps) {
-  const { groups, got, taken, left } = useHome(p), all = taken + left, waiting = groups.today.filter((x) => !x.done);
+  const { groups, got, alsoLate, taken, left } = useHome(p), all = taken + left, waiting = groups.today.filter((x) => !x.done);
   const s = useMemo(() => dayStack([...got].reverse().map((t) => t.e.amount), waiting.map((x) => x.owed)), [got, groups]);
   const quick: [string, IconName, string, () => void][] = [
     ...(p.canPay ? [['pay', 'take', 'Принять платёж', () => p.onPick('pay')]] : [['find', 'search', 'Найти клиента', () => p.onPick('find')]]) as [string, IconName, string, () => void][],
@@ -97,7 +100,7 @@ export function HomePhone(p: HomeProps) {
             <StackView d={s} />
             <h1 className="lab">Осталось собрать сегодня</h1>
             <p className={left >= 1e6 ? 'big seven' : 'big'}>{som(left)}<i> сом</i></p>
-            <p className="pale">{dayText(waiting.length, got)}</p>
+            <p className="pale">{dayText(waiting.length, got, alsoLate)}</p>
             <p className="shelf"><OkDot /><span>Принято <b>{som(taken)}</b><i> из {som(all)}</i></span></p>
           </section>
           <div className="quick">{quick.map(([k, icon, t, go], i) => <button type="button" key={k} id={`quick_${k}`} className={i ? '' : 'main'} onClick={go}><Ic n={icon} s={26} /><span>{t}</span></button>)}</div>
@@ -121,7 +124,7 @@ export function HomePhone(p: HomeProps) {
 }
 
 export function HomeWide(p: HomeProps) {
-  const { groups, month, got, taken, left } = useHome(p), waiting = groups.today.filter((x) => !x.done).length;
+  const { groups, month, got, alsoLate, taken, left } = useHome(p), waiting = groups.today.filter((x) => !x.done).length;
   const [term, setTerm] = useState('');
   const open = p.clients.filter((c) => c.totalRemaining > 0), debt = open.reduce((s, c) => s + c.totalRemaining, 0);
   if (!p.clients.length) return <EmptyWide onNew={p.canEdit ? p.onNew : undefined} onHelp={p.onHelp} />;
@@ -132,7 +135,7 @@ export function HomeWide(p: HomeProps) {
         <div className="now">
           <h1 className="lab">Осталось собрать сегодня</h1>
           <p className="big">{som(left)}<i> сом</i></p>
-          <p className="got"><OkDot /><span>Принято <b>{som(taken)}</b><i> из {som(taken + left)} сом</i>{!waiting && <i>. {dayText(0, got)}</i>}</span></p>
+          <p className="got"><OkDot /><span>Принято <b>{som(taken)}</b><i> из {som(taken + left)} сом</i>{!waiting && <i>. {dayText(0, got, alsoLate)}</i>}</span></p>
         </div>
         <section className="mon"><MonthHead today={p.today} taken={month} /><Bars today={p.today} taken={month} tip /></section>
       </header>

@@ -54,7 +54,9 @@ const came = new URLSearchParams(location.search);
 const cameNote = came.has('mail') ? 'Почта подтверждена. Войдите с ней и своим паролем.' : came.has('pass') ? 'Пароль изменён. Войдите с новым.' : null;
 // Back from Finik: the number of the payment stays in the address until its answer has been seen
 const cameBill = /^[0-9a-f-]{36}$/.test(came.get('paid') ?? '') ? came.get('paid') : null;
-if (cameNote) history.replaceState(null, '', location.pathname);
+// The old page of instructions, whose link was sent to people, leads here
+const cameHelp = came.has('help');
+if (cameNote || cameHelp) history.replaceState(null, '', location.pathname);
 
 // The old version kept users signed in with the password saved in the browser: take it once so the update
 // does not log anyone out (many never typed it again), then wipe every old copy of passwords and contracts.
@@ -118,7 +120,7 @@ export default function App() {
   const switching = useRef(false); // from an empty Google account to the old shop: the steps in between are not shown
 
   const wide = useWide();
-  const [activeTab, setActiveTab] = useState<Tab>('home');
+  const [activeTab, setActiveTab] = useState<Tab>(cameHelp ? 'help' : 'home');
   // What is open for the chosen client: on a phone it covers the list, on a computer it stands on the right
   const [view, setView] = useState<'list' | 'card' | 'done' | 'client'>('list'); // client: the person with all of their contracts
   const [paying, setPaying] = useState(false);
@@ -129,7 +131,7 @@ export default function App() {
   const [refused, setRefused] = useState<{ what: 'pay' | 'new'; shop?: string } | null>(null); // a closed action was pressed
   const [termShop, setTermShop] = useState<string | null>(null), [newShops, setNewShops] = useState(false), [mailing, setMailing] = useState<string | null>(null); // windows: the term of a shop, settings, "Почта для входа"
   const [changingPassword, setChangingPassword] = useState(false);
-  const [helpOut, setHelpOut] = useState(false); // help opened from the sign-in form
+  const [helpOut, setHelpOut] = useState(cameHelp); // help opened from the sign-in form
 
   // Our own windows instead of confirm() and alert()
   const [question, setQuestion] = useState<Question | null>(null);
@@ -952,7 +954,7 @@ export default function App() {
       return <Trouble title="Не удалось загрузить профиль" text="Вход сохранён. Проверьте соединение и повторите загрузку, пароль вводить заново не нужно." onRetry={() => { setAuthReady(false); setProfileRetry((n) => n + 1); }} onExit={() => { setProfileLoadError(false); handleLogout(); }} />;
     }
     if (!currentUser || !nav || !people) {
-      return helpOut ? <Help wide={wide} out onBack={() => setHelpOut(false)} /> : <Login wide={wide} login={login} password={password} shown={showPassword} busy={isLoading} error={loginError} note={loginNote} ways={ways}
+      return helpOut ? <Help wide={wide} out mail={ways?.launched} onBack={() => { setHelpOut(false); setActiveTab('home'); }} /> : <Login wide={wide} login={login} password={password} shown={showPassword} busy={isLoading} error={loginError} note={loginNote} ways={ways}
         onGoogle={handleGoogleLogin} onForgot={() => setAside('forgot')} onCreate={() => setJoin({ user: null, step: 'signup' })}
         onLogin={setLogin} onPassword={setPassword} onShow={() => setShowPassword(!showPassword)} onSubmit={handleLoginSubmit} onDemo={openDemo} onHelp={() => setHelpOut(true)} />;
     }
@@ -965,7 +967,7 @@ export default function App() {
     // The settings are offered where they can work: the new rules let the admin read the terms, and the server has answered
     const shopsList = <Shops shops={shopRows} wide={wide} today={bishkek(serverNow())} onShop={enterShop} onAll={() => goTab('clients')} onTerm={setTermShop} onSettings={tenants.map && ways ? () => setNewShops(true) : undefined} />;
     const logins = atShops ? <Logins {...people} moving={migrating} onMove={handleMigrateAll} /> : <Staff {...people} onBack={() => goTab('more')} />;
-    const help = <Help wide={wide} marks={!!contacts} earnings={seesMarkup} onTalk={talk} onBack={() => goTab('more')} />;
+    const help = <Help wide={wide} mail={ways?.launched} marks={!!contacts} earnings={seesMarkup} onTalk={talk} onBack={() => goTab('more')} />;
     const opening = <Opening lost={extraLost} onRetry={loadExtra} />;
     const fileShop = (tenantId?: string) => shopLogin(tenantId) || '';
     const files = { clients: shopClients, book: tenantFilteredClients, range, period, today, wide, onPeriod: pickPeriod, onFile: (kind: Report) => extra!.saveReport(kind, shopClients, tenantFilteredClients, range, fileShop, seesMarkup), onBack: () => goTab('more') };

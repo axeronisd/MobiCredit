@@ -1,5 +1,6 @@
 // Stands in for Firebase in the preview: logins, people and payments live only in this page's memory, no server is called.
 // src/firebase.ts and src/App.tsx stay the same as on the live site; vite.demo.config.ts points their Firebase imports here.
+import config from './config.json';
 import { makeDemo } from './people.ts';
 
 type Rec = Record<string, any>;
@@ -7,10 +8,10 @@ interface Ref { col: string; id: string }
 interface Query { col: string; where?: { field: string; value: unknown } }
 
 const demo = makeDemo(new Date());
-const base: Record<string, Map<string, Rec>> = {
+export const base: Record<string, Map<string, Rec>> = {
   users: new Map(demo.users.map((u) => [u.id, u])),
   clients: new Map(demo.clients.map((c) => [c.id, c])),
-  tenants: new Map(), billing: new Map(), // the shops of the preview are free forever
+  tenants: new Map(), billing: new Map(), settings: new Map(), // without server.ts every shop is free forever
   contacts: new Map(demo.contacts.map((c) => [c.id, c])),
   feedback: new Map(demo.feedback.map((f) => [f.id, f])),
 };
@@ -27,7 +28,9 @@ export function setOnline(on: boolean) {
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fail = (code: string) => Object.assign(new Error(code), { code });
 const reach = async () => { await pause(350); if (!online) throw fail('unavailable'); };
-const snap = (id: string, d?: Rec) => ({ id, exists: () => !!d, data: () => structuredClone(d) });
+// structuredClone cannot copy a Timestamp
+const copy = (v: any): any => (Array.isArray(v) ? v.map(copy) : v && typeof v === 'object' && !v.toMillis ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copy(x)])) : v);
+const snap = (id: string, d?: Rec) => ({ id, exists: () => !!d, data: () => copy(d) });
 
 // ---- firebase/app
 export const initializeApp = () => ({});
@@ -57,7 +60,7 @@ export function onSnapshot(q: Query | Ref, _: unknown, next: (s: any) => void) {
 export const getDoc = async (r: Ref) => { await pause(150); return snap(r.id, base[r.col].get(r.id)); };
 export const getDocs = async (q: Query) => readAll(q);
 interface How { merge?: boolean }
-const put = (r: Ref, d: Rec, how?: How) => { base[r.col].set(r.id, structuredClone(how?.merge ? { ...base[r.col].get(r.id), ...d } : d)); if (r.col === 'users') logins.set(d.login.toLowerCase(), r.id); watchers.forEach((w) => w()); };
+export const put = (r: Ref, d: Rec, how?: How) => { base[r.col].set(r.id, copy(how?.merge ? { ...base[r.col].get(r.id), ...d } : d)); if (r.col === 'users') logins.set(d.login.toLowerCase(), r.id); watchers.forEach((w) => w()); };
 export const setDoc = async (r: Ref, d: Rec, how?: How) => { await reach(); put(r, d, how); };
 export const deleteDoc = async (r: Ref) => { await reach(); base[r.col].delete(r.id); watchers.forEach((w) => w()); };
 export async function runTransaction<T>(_: unknown, work: (tx: { get(r: Ref): Promise<ReturnType<typeof snap>>; set(r: Ref, d: Rec, how?: How): void }) => Promise<T>) {
@@ -69,7 +72,8 @@ export async function runTransaction<T>(_: unknown, work: (tx: { get(r: Ref): Pr
 }
 
 // ---- firebase/auth (any password is fine here)
-interface User { uid: string; email: string }
+interface User { uid: string; email: string; emailVerified: boolean; providerData: { providerId: string; email: string }[]; getIdToken(): Promise<string>; reload(): Promise<void>; delete(): Promise<void> }
+const person = (uid: string, email: string, providerId = 'password'): User => ({ uid, email, emailVerified: providerId !== 'password', providerData: [{ providerId, email }], getIdToken: async () => uid, reload: async () => {}, delete: async () => {} });
 interface Auth { currentUser: User | null }
 const listeners = new Set<(u: User | null) => void>();
 let main: Auth;
@@ -82,27 +86,38 @@ export function onAuthStateChanged(a: Auth, l: (u: User | null) => void) {
   queueMicrotask(() => listeners.has(l) && l(a.currentUser));
   return () => { listeners.delete(l); };
 }
-const local = (email: string) => email.slice(0, email.lastIndexOf('@'));
+// A login without an email has a hidden address (src/account.ts), a real address is a login by itself
+const HIDDEN = `@${config.authDomain}`, nameOf = (email: string) => (email.endsWith(HIDDEN) ? email.slice(0, -HIDDEN.length) : email.toLowerCase());
 export async function signInWithEmailAndPassword(a: Auth, email: string) {
   await reach();
-  const uid = logins.get(local(email));
+  const uid = logins.get(nameOf(email));
   if (!uid) throw fail('auth/invalid-credential');
-  enter(a, { uid, email });
+  enter(a, person(uid, email));
   return { user: a.currentUser! };
 }
-export async function createUserWithEmailAndPassword(_: Auth, email: string) {
+export async function createUserWithEmailAndPassword(a: Auth, email: string) {
   await reach();
-  if (logins.has(local(email))) throw fail('auth/email-already-in-use');
+  if (logins.has(nameOf(email))) throw fail('auth/email-already-in-use');
   const uid = `new-${logins.size}`;
-  logins.set(local(email), uid);
-  return { user: { uid, email } };
+  logins.set(nameOf(email), uid);
+  enter(a, person(uid, email));
+  return { user: a.currentUser! };
 }
 export const signOut = async (a: Auth) => enter(a, null);
 export const EmailAuthProvider = { credential: () => ({}) };
 export const reauthenticateWithCredential = reach;
 export const updatePassword = async () => {};
-// Letters and Google: the preview has no server, so the site does not offer them (src/ways.ts)
-const none = async (): Promise<never> => { throw fail('auth/operation-not-allowed'); };
-export const linkWithCredential = none, linkWithPopup = none, sendEmailVerification = none, sendPasswordResetEmail = none, signInWithCustomToken = none, signInWithPopup = none, verifyBeforeUpdateEmail = none;
+// Letters and Google are offered only when the preview has a server (server.ts). `say` tells the visitor what was played.
+let say = (_: string) => {};
+export const onLetter = (tell: typeof say) => { say = tell; };
+const letter = async (then: () => void) => { await reach(); say('Письмо в пробе не уходит. Через три секунды считаем, что ссылку в нём открыли.'); setTimeout(then, 3000); };
+export const sendEmailVerification = (u: User) => letter(() => { u.emailVerified = true; });
+export const verifyBeforeUpdateEmail = (u: User, email: string) => letter(() => { Object.assign(u, { email, emailVerified: true }); logins.set(email.toLowerCase(), u.uid); });
+export const sendPasswordResetEmail = async () => { await reach(); say('Письмо в пробе не уходит. Здесь подойдёт любой пароль.'); };
+const GOOGLE = { providerId: 'google.com', email: 'vash.google@gmail.com' };
+export const signInWithPopup = async (a: Auth) => { await reach(); enter(a, person('google-1', GOOGLE.email, GOOGLE.providerId)); return { user: a.currentUser! }; };
+export const linkWithPopup = async (u: User) => { await reach(); u.providerData.push(GOOGLE); return { user: u }; };
+export const linkWithCredential = linkWithPopup;
+export const signInWithCustomToken = async (): Promise<never> => { throw fail('auth/operation-not-allowed'); };
 export const browserPopupRedirectResolver = {};
-export class GoogleAuthProvider { static credentialFromResult() { return null; } setCustomParameters() {} }
+export class GoogleAuthProvider { static credentialFromResult() { return {}; } setCustomParameters() {} }

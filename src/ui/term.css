@@ -5,7 +5,7 @@
 .ln4{display:block;letter-spacing:-.015em}
 .move.cls4{margin-bottom:12px} .move.cls4 h2{line-height:1.25} .move.cls4 p{text-wrap:pretty} @media (min-width:1000px){.move.cls4{display:flex;align-items:center;gap:28px;padding:16px 20px;margin-bottom:18px} .move.cls4 div{flex:1} .move.cls4 p{margin:4px 0 0} .move.cls4 .btn{flex:none}}
 /* закрытые действия серые, но нажимаются: объясняют, почему закрыты */
-.shut4 :is(#quick_pay,#quick_new,.side #btn_add_client_trigger,#btn_first_contract){background:#e6eaf3;color:#5f6985} .shut4 :is(#quick_pay,#quick_new) .ic{color:#5f6985} .shut4 .tabs .new span{background:#e6eaf3;color:#5f6985} .shut4 .tabs .new{color:var(--mut)}
+.shut4 :is(#quick_pay,#quick_new,#btn_client_pay,.side #btn_add_client_trigger,#btn_first_contract){background:#e6eaf3;color:#5f6985} .shut4 :is(#quick_pay,#quick_new) .ic{color:#5f6985} .shut4 .tabs .new span{background:#e6eaf3;color:#5f6985} .shut4 .tabs .new{color:var(--mut)}
 .no4 .line{text-align:left;font-size:15px;line-height:1.4} .no4 .line b{display:block;font-weight:600;font-size:17px} .stick.no4 .line{color:var(--mut);margin:0 auto 10px;max-width:608px;text-wrap:pretty} .stick.no4 .line b{color:var(--ink)}
 .pay.no4{justify-items:stretch;margin-bottom:12px} .pay.no4 .line{color:var(--pale);margin-bottom:10px} .pay.no4 .line b{color:#fff} .phone:has(.no4) main{padding-bottom:178px}
 /* строка «Бесплатно навсегда» в «Ещё»: нажимать нечего */

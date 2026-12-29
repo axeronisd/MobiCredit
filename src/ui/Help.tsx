@@ -11,10 +11,11 @@ const pic = (letters: string, up?: boolean) => (
 );
 
 type Topics = [string, React.ReactNode, React.ReactNode[]][];
-// `marks`: reminders and promises are kept; `earnings`: this role sees the analytics
-const topics = (marks: boolean, earnings: boolean): Topics => [
+// `marks`: reminders and promises are kept; `earnings`: this role sees the analytics; `mail`: the server that signs in by mail and Google is on
+const topics = (marks: boolean, earnings: boolean, mail: boolean): Topics => [
   ['Вход и иконка на телефоне', <div className="blue hp"><Mark s={72} /></div>, [
-    <>Откройте <b>mobi-credit.vercel.app</b>, впишите логин и пароль. Их выдаёт магазин или администратор.</>,
+    <>Откройте <b>mobi-credit.vercel.app</b>, впишите {mail ? 'почту или логин' : 'логин'} и пароль. {mail ? 'Логин сотруднику' : 'Их'} выдаёт магазин{mail ? '' : ' или администратор'}.</>,
+    ...(mail ? ['«Войти через Google» откроет магазин без пароля, если он создан с этой почтой или она добавлена в «Почта для входа».'] : []),
     'Сайт запоминает вход. Пароль снова понадобится, только если нажать «Выйти» или войти с другого телефона.',
     'Иконка на iPhone: «Поделиться», «На экран Домой», «Добавить».',
     'Иконка на Android: три точки, «Добавить на главный экран».',
@@ -63,7 +64,8 @@ const topics = (marks: boolean, earnings: boolean): Topics => [
     'Создаёт сотрудника магазин: «Сотрудники», «Новый сотрудник». Логин и пароль передайте человеку сразу.',
     'Сменить свой пароль: на телефоне «Ещё», «Сменить пароль», на компьютере «Сотрудники» или «Мой пароль».',
     'Сотрудник забыл пароль: удалите его и создайте с другим логином.',
-    'Магазин забыл пароль: напишите администратору MobileCredit, он выдаст новый логин. Договоры останутся.',
+    mail ? 'Магазин забыл пароль: «Забыли пароль?» на странице входа, письмо придёт на почту магазина. Почты нет: напишите администратору. Договоры останутся.'
+      : 'Магазин забыл пароль: напишите администратору MobileCredit, он выдаст новый логин. Договоры останутся.',
     'Пароль магазина сотрудникам не давайте.',
   ]],
   ['Частые вопросы', pic('pppppp'), [
@@ -89,8 +91,8 @@ const jump = (i: number) => {
 };
 
 // `out`: from the sign-in form, without the menu
-export function Help({ wide, out, marks = false, earnings = true, onTalk, onBack }: { wide: boolean; out?: boolean; marks?: boolean; earnings?: boolean; onTalk?: Talk; onBack: () => void }) {
-  const all = topics(marks, earnings);
+export function Help({ wide, out, mail = false, marks = false, earnings = true, onTalk, onBack }: { wide: boolean; out?: boolean; mail?: boolean; marks?: boolean; earnings?: boolean; onTalk?: Talk; onBack: () => void }) {
+  const all = topics(marks, earnings, mail);
   if (!wide || out) {
     return (
       <Page title="Как пользоваться" id="help_view" onBack={onBack}>

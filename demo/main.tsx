@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import App from '../src/App.tsx';
 import { auth, loginToEmail } from '../src/firebase.ts';
 import { onAuthStateChanged, setOnline, signInWithEmailAndPassword } from './fake.ts';
+import { serve } from './server.ts';
 import { Ic, Mark, StackView, type IconName } from '../src/ui/parts.tsx';
 import './demo.css';
 import '../src/ui/look.css';
@@ -16,7 +17,8 @@ const WHO: [string, IconName, string, string][] = [
   ['primer-mobile', 'home', 'Магазин', '40 договоров, можно всё'],
   ['kassir1', 'take', 'Кассир', 'принимает платежи, наценку не видит'],
   ['prosmotr', 'eye', 'Только просмотр', 'ничего не меняет'],
-  ['novyi', 'plus', 'Новый магазин', 'ни одного договора'],
+  ['novyi', 'plus', 'Новый магазин', SITE ? 'ни одного договора' : 'второй бесплатный день'],
+  ...(SITE ? [] : [['telefon-osh', 'cal', 'Срок закончился', 'пока подписку не оплатили'] as [string, IconName, string, string]]),
   ['admin', 'staff', 'Админ', 'видит все магазины'],
 ];
 
@@ -33,6 +35,8 @@ document.addEventListener('click', (e) => {
 window.open = () => { say('Откроет лист для печати. В пробе печать выключена.'); return { document: { write() {}, close() {} }, focus() {}, print() {} } as unknown as Window; };
 const click = HTMLAnchorElement.prototype.click;
 HTMLAnchorElement.prototype.click = function () { if (this.download) say('Скачает файл для Excel. В пробе файлы не скачиваются.'); else click.call(this); };
+
+if (!SITE) serve((text) => say(text));
 
 const PIC = draw({ W: 150, steps: 12, ratio: 1.95, gap: 26, lift: 12, screen: true, layers: Array.from({ length: 6 }, (_, i) => ({ state: i < 3 ? 'paid' : i === 3 ? 'due' : 'wait', h: 11 })) });
 
@@ -56,7 +60,7 @@ function Start() {
             <h2>Кем войти?</h2>
             <ul>{WHO.map(([l, i, t, s]) => <li key={l}><button type="button" id={`as_${l}`} disabled={busy} onClick={() => go(l)}><Ic n={i} /><span><b>{t}</b><small>{s}</small></span><Ic n="next" s={20} /></button></li>)}</ul>
             <label className="cut"><input type="checkbox" checked={cut} onChange={(e) => setCut(e.target.checked)} />Показать, как всё выглядит без интернета</label>
-            {SITE ? <a className="lnk" id="link_real_signin" href="/">Закрыть демо и вернуться ко входу</a> : <button type="button" className="lnk" onClick={() => setForm(true)}>Посмотреть экран входа</button>}
+            {SITE ? <a className="lnk" id="link_real_signin" href="/">Закрыть демо и вернуться ко входу</a> : <button type="button" className="lnk" onClick={() => setForm(true)}>Вход и регистрация</button>}
             <p className="mut">Сюда возвращает кнопка «Выйти».</p>
           </div>
         </main>
