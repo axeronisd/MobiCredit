@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="referrer" content="origin" />
+    <meta name="theme-color" content="#0a46dc" />
+    <title>MobileCredit переехал</title>
+    <meta name="robots" content="noindex" />
+    <style>
+      *{box-sizing:border-box;margin:0}
+      body{display:grid;place-items:center;min-height:100dvh;padding:28px;background:#0a46dc;color:#fff;font:18px/1.45 Geist,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+      main{width:100%;max-width:420px} h1{font-size:32px;line-height:1.1;letter-spacing:-.03em} p{margin-top:14px;text-wrap:pretty}
+      .to{display:inline-block;margin-top:6px;font-size:21px;font-weight:650;color:#fff;overflow-wrap:anywhere;text-underline-offset:5px}
+      .go{display:flex;flex-direction:column;gap:6px;margin-top:26px}
+      .go button,.go a{display:grid;place-items:center;min-height:56px;border:0;border-radius:16px;font:inherit;font-weight:600;color:#fff;background:none}
+      .go button{background:#fff;color:#0a46dc;cursor:pointer} :focus-visible{outline:3px solid #fff;outline-offset:3px} [hidden]{display:none!important}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Сервис переехал</h1>
+      <p>Новый адрес:<br /><a class="to" href="https://mobilecredit.web.app/">mobilecredit.web.app</a></p>
+      <p id="wait" role="status">Открываем ваш кабинет. Пароль вводить не нужно.</p>
+      <div id="trouble" role="alert" hidden>
+        <p>Сервер не отвечает. Договоры на месте. Если другие сайты открываются, дело не в вашем интернете.</p>
+        <div class="go"><button type="button" id="again">Повторить</button><a id="password" href="https://mobilecredit.web.app/">Войти с паролем</a></div>
+      </div>
+      <noscript><style>#wait{display:none}</style><p>Нажмите на адрес и сохраните его.</p></noscript>
+    </main>
+    <script>
+      // Проверка переноса входа до запуска. Собрано из old/main.ts ветки claude/mobicredit-accounts. Без ссылки из админки ничего не переносит
+      if (location.hash !== '#admin') location.replace('/');
+      else { history.replaceState(null, '', '/'); var l={projectId:"gen-lang-client-0436644503",appId:"1:1077444871477:web:fb18ed0d82c67165fd787c",apiKey:"AIzaSyCK1GDFPBMAc6rstXIuoo5Az3BiQb8uG48",authDomain:"gen-lang-client-0436644503.firebaseapp.com",firestoreDatabaseId:"mobilecredit",storageBucket:"gen-lang-client-0436644503.firebasestorage.app",messagingSenderId:"1077444871477",measurementId:""};var r={site:"https://mobilecredit.web.app",old:"https://mobi-credit.vercel.app",region:"europe-north1"};var E=!1,s=e=>document.getElementById(e),i=localStorage.getItem("installments-saved-login")??"",u=r.site+location.pathname+location.search+(i&&`#login=${encodeURIComponent(i)}`),c=()=>location.replace(u),p=(e,o)=>fetch(e,{method:"POST",body:o,signal:AbortSignal.timeout?.(2e4)}),d=`firebase:authUser:${l.apiKey}:[DEFAULT]`,f="firebaseLocalStorageDb",g="firebaseLocalStorage",v=()=>new Promise((e,o)=>{setTimeout(()=>o(new Error("IndexedDB is silent")),5e3);let t=indexedDB.open(f);t.onupgradeneeded=()=>{e(null),t.transaction.abort()},t.onerror=()=>o(t.error),t.onsuccess=()=>{let n=t.result;if(!n.objectStoreNames.contains(g))return n.close(),e(null);let a=n.transaction(g).objectStore(g).get(d);a.onsuccess=()=>{n.close(),e(a.result?.value??null)},a.onerror=()=>o(a.error)}}),m=async()=>JSON.parse(localStorage.getItem(d)??"null")??await v();async function y(e){let o=await p(`${E?"http://127.0.0.1:9099/":"https://"}securetoken.googleapis.com/v1/token?key=${l.apiKey}`,new URLSearchParams({grant_type:"refresh_token",refresh_token:e})),t=await o.json();if(o.ok)return t.id_token;if(/^(TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN)/.test(t.error?.message))return null;throw new Error(`Google ${o.status} ${t.error?.message}`)}async function w(){s("trouble").hidden=!0,s("wait").hidden=!1;try{let e=await m(),o=localStorage.getItem("isLoggedIn")==="true"&&i&&localStorage.getItem("installments-saved-password");!e&&o&&await(await import("./password")).enter(i,o)&&(e=await m()),["installments-users-v1","installments-saved-password","clients-database-v2","isLoggedIn","installments-current-user"].forEach(S=>localStorage.removeItem(S));let t=e&&await y(e.stsTokenManager.refreshToken);if(!t)return c();let n=await p(`${r.site}/api/leave`,JSON.stringify({token:t}));if(n.status===401||n.status===403)return c();let{code:a,forget:I}=await n.json();if(!n.ok)throw new Error(`leave ${n.status}`);I&&(localStorage.removeItem(d),indexedDB.deleteDatabase(f)),a?location.replace(`${r.site}/#move=${a}`):c()}catch(e){console.error("Sign-in not moved",e),s("password").href=u,s("wait").hidden=!0,s("trouble").hidden=!1}}s("again").addEventListener("click",w);w(); }
+    </script>
+  </body>
+</html>

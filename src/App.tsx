@@ -1272,6 +1272,10 @@ export default function App() {
                   <span>Вернуться в реестр</span>
                 </button>
               </div>
+              {/* Until the launch: checks on a real phone that the sign-in comes over to the new address (public/move.html) */}
+              {currentUser?.role === 'admin' && (
+                <a href="/move.html#admin" id="link_move" className="inline-block mt-4 py-2 text-sm font-bold text-amber-800 underline underline-offset-4">Проверить новый адрес</a>
+              )}
             </div>
 
             {currentUser?.role === 'admin' && legacyUsers.length > 0 && (
