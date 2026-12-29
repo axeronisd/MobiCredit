@@ -45,7 +45,6 @@ function Frame({ p, step, set, su, onBack, onSubmit, children }: { p: JoinProps;
   return (
     <main className={`mc ${wide ? 'login wide' : 'auth'} ${su ? 'su' : ''}`} id="join_view">
       <section className={`blue cover ${set ? 'now' : ''}`} style={{ '--lit': (0.4 + step * (wide ? 0.3 : 0.15)).toFixed(2) } as React.CSSProperties}>
-        {!wide && <BlueTop />}
         <div className="brand">{wide ? <Mark s={34} /> : <button type="button" className="icb" id="btn_join_back" onClick={onBack} aria-label="Назад"><Ic n="back" /></button>}<b>MobileCredit</b></div>
         <div className="lay" style={{ aspectRatio: `${Math.round(d.w)}/${Math.round(d.h)}` }}>
           <StackView d={d} />
@@ -57,6 +56,7 @@ function Frame({ p, step, set, su, onBack, onSubmit, children }: { p: JoinProps;
           : su && <div className="say"><h1>Новый магазин</h1>{ways && <p>{free && `${free}, потом `}{price(ways)}</p>}</div>}
       </section>
       <form className="enter" noValidate onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}</form>
+      {!wide && <BlueTop />}
     </main>
   );
 }

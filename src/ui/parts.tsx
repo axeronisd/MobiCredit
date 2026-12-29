@@ -179,17 +179,15 @@ export const Note = ({ icon = 'warn', children, id }: { icon?: IconName; childre
 );
 
 // What is true for every screen: no connection, whose shop the admin looks at. Stands first in each main.
-// Inside a blue block that starts at the very top of a phone: while it is there, the strip with the clock is blue too
+// Sign-in and registration on a phone start with blue at the very top, and so does the strip with the clock: .foot in look.css, theme-color for phones before iOS 26
 export function BlueTop() {
-  const at = useRef<HTMLElement>(null);
   useEffect(() => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name=theme-color]');
-    const paint = (blue: boolean) => { document.documentElement.classList.toggle('bt', blue); if (meta) meta.content = blue ? '#0a46dc' : '#ffffff'; };
-    const io = new IntersectionObserver((seen) => paint(seen[seen.length - 1].isIntersecting), { rootMargin: '0px 0px -99% 0px' });
-    io.observe(at.current!.parentElement!);
-    return () => { io.disconnect(); paint(false); };
+    if (!meta) return;
+    meta.content = '#0a46dc';
+    return () => { meta.content = '#ffffff'; };
   }, []);
-  return <i hidden ref={at} />;
+  return <i className="foot" aria-hidden="true" />;
 }
 export const NotesCtx = createContext<React.ReactNode>(null);
 export const Notes = () => <>{useContext(NotesCtx)}</>;

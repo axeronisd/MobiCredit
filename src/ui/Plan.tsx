@@ -6,7 +6,7 @@ import { api, ApiError } from '../account';
 import { auth, db } from '../firebase';
 import { afterPayment, day, monthsTo, today as bishkek, type Period, type Tenant, type Term } from '../term';
 import { serverNow, type Ways } from '../ways';
-import { BlueTop, Ic, Notes, OkDot } from './parts';
+import { Ic, Notes, OkDot } from './parts';
 import { Labels, Pile, type Part } from './pile';
 import { Page, WidePage } from './Shell';
 import { count, daysWord, NB, som, time, waLink } from './words';
@@ -132,7 +132,7 @@ export function Plan(p: PlanProps) {
     const style = { '--lit': paid ? 1 : 0.5 } as React.CSSProperties;
     return wide
       ? <><WidePage title="Подписка" id="plan_view"><div className="col pl4">{history || <p className="inc">Здесь появится история оплат.</p>}</div></WidePage><aside className="mc sl" aria-label="Оплата"><div className="slab blue acc" style={style}>{result}</div></aside></>
-      : <main className="mc phone blue donep" id="plan_view" style={style}><BlueTop />{result}</main>;
+      : <main className="mc phone blue donep" id="plan_view" style={style}>{result}</main>;
   }
 
   if (p.bill) {

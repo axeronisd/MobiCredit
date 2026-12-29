@@ -277,19 +277,13 @@
 
 /* ================= для настоящего сервиса ================= */
 .app{min-height:100dvh;background:#fff;color:var(--ink)}
-/* The strip with the clock on a phone. On iOS 26 the page goes under it while it is scrolled, washed out with white, unless something is fixed at the top edge:
-   then the strip takes the colour of that. So #edge (index.html) is always there: white, and blue while a blue screen is at the top (BlueTop in parts.tsx).
-   Such a screen starts with the same even blue, and everything else melts into the strip instead of being cut */
-#edge{display:none}
+/* Sign-in and registration on a phone. The strip with the clock takes the colour of the page, so there the page is blue and the cover starts with the same even blue.
+   Nothing may be fixed at the top for that: after the first touch Safari 26 keeps the colour it saw. .foot leaves the strip behind Safari's bottom bar white */
+body{background:#fff} .foot{display:none}
 @media (max-width:999px){
-  .cover,.head,.donep{--fade:linear-gradient(var(--blue) 12px,rgba(10,70,220,0) 120px)}
-  body:has(.donep){background:#07257f}
-  @supports (-webkit-touch-callout:none){
-    #edge{--at:#fff;--off:rgba(255,255,255,0);display:block;position:fixed;z-index:3;top:0;left:0;right:0;height:12px;background:var(--at);pointer-events:none}
-    #edge::after{content:"";position:absolute;top:100%;left:0;right:0;height:14px;background:linear-gradient(var(--at),var(--off))}
-    .bt #edge{--at:var(--blue);--off:rgba(10,70,220,0)}
-    .top{position:relative;z-index:4}
-  }
+  .cover{--fade:linear-gradient(var(--blue) 12px,rgba(10,70,220,0) 120px)}
+  html:has(.cover){overscroll-behavior-y:none} body:has(.cover){background:var(--blue)}
+  @supports (-webkit-touch-callout:none){@media (display-mode:browser){.foot{display:block;position:fixed;z-index:1;left:0;right:0;bottom:0;height:12px;background:#fff;pointer-events:none}}}
 }
 .busy{position:fixed;inset:0;z-index:60;cursor:wait} .busy p{position:absolute;left:50%;top:18px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:12px 18px;border-radius:14px;background:var(--ink);color:#fff;animation:late .2s .4s both} @keyframes late{from{opacity:0}}
 .tx{margin:4px 4px 16px;max-width:60ch}

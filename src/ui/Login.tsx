@@ -46,7 +46,6 @@ export function Login({ wide, login, password, shown, busy, error, note, ways, o
   return (
     <main className={`mc login ${wide ? 'wide' : ''}`} id="login_card">
       <section className="blue cover">
-        {!wide && <BlueTop />}
         <div className="brand"><Mark s={34} /><b>MobileCredit</b></div>
         {wide ? (
           <div className="lay" style={{ aspectRatio: `${Math.round(big.w)}/${Math.round(big.h)}` }}>
@@ -84,6 +83,7 @@ export function Login({ wide, login, password, shown, busy, error, note, ways, o
           {ways?.support && <a className="lnk" id="link_support_login" href={waLink(ways.support, 'Не получается войти в MobileCredit')} target="_blank" rel="noreferrer">Не получается войти? WhatsApp</a>}
         </div>
       </form>
+      {!wide && <BlueTop />}
     </main>
   );
 }
