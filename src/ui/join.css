@@ -18,11 +18,10 @@
 .tx4{color:var(--mut);margin:8px 0 16px;font-size:16px} .wt{display:flex;align-items:center;gap:10px;font-weight:500;margin:0 0 14px} .wt .spin{border-color:var(--ice2);border-top-color:var(--blue)}
 .enter .hint{color:var(--mut)} .enter>.hint{font-size:14px;line-height:1.35} .auth .enter .hint{margin:10px 0 6px} .auth .f .hint{margin:5px 0 0!important}
 .login .enter h1{line-height:1.15} .login .enter .hint{margin:8px 0} .login .f .hint{margin:5px 0 0}
-.btn.soft:disabled{background:#e6eaf3;color:#5f6985}
-.btn.quiet2:disabled{color:#5f6985;box-shadow:inset 0 0 0 1.5px var(--line);background:none}
+.auth .btn.quiet2:disabled,.btn.gb:disabled{color:#5f6985;box-shadow:inset 0 0 0 1.5px var(--line);background:none}
 
 .stp{display:grid;gap:8px} .stp li{display:flex;align-items:center;gap:12px;min-height:44px} .stp i{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:var(--ice);color:var(--blue);font-weight:600;font-size:15px;flex:none} .stp .ic{display:inline;vertical-align:-4px;color:var(--blue)}
-.stp+.sm{margin-top:10px} .form .sm+.btn{margin-top:14px} .sheet .or{margin:14px 0}
+.stp+.sm{margin-top:10px} .stp+.sm+.btn,.give+.sm+.btn{margin-top:14px} .sheet .or{margin:14px 0}
 .big3{margin-right:6px;width:48px;height:48px} .form>.ask+.can{margin-top:16px} .sheet .fg dd{color:var(--ink);white-space:normal}
 
 @media (max-width:330px){

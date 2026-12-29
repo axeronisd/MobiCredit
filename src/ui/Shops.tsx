@@ -48,7 +48,7 @@ export function Shops({ shops, wide, today, onShop, onAll, onTerm, onSettings }:
   if (fresh) found.sort((a, b) => b.tenant!.createdAt!.toMillis() - a.tenant!.createdAt!.toMillis());
   const gear = onSettings && <button type="button" className="icb gear" id="btn_new_shops" onClick={onSettings} aria-label="Настройки для новых магазинов"><Ic n="tune" /></button>;
   const chips = terms && (
-    <div className="chips" role="group" aria-label="Какие магазины">{(Object.keys(FILTER) as Filter[]).map((f) => (
+    <div className="chips cs4" role="group" aria-label="Какие магазины">{(Object.keys(FILTER) as Filter[]).map((f) => (
       <button type="button" className="pill" key={f} id={`shops_${f}`} aria-pressed={f === filter} onClick={(e) => { setFilter(f); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }}>{FILTER[f]} <b>{shops.filter((s) => isIn(f, s, today)).length}</b></button>
     ))}</div>
   );
