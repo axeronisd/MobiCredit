@@ -1,4 +1,5 @@
 import React from 'react';
+import { SITE } from '../move';
 import { DOCS, type Agreement } from '../legal';
 import { draw, type StackLayer } from '../stack';
 import { Page, TALK, WidePage, type Talk } from './Shell';
@@ -16,7 +17,7 @@ type Topics = [string, React.ReactNode, React.ReactNode[]][];
 // `marks`: reminders and promises are kept; `earnings`: this role sees the analytics; `mail`: the server that signs in by mail and Google is on
 const topics = (marks: boolean, earnings: boolean, mail: boolean): Topics => [
   ['Вход и иконка на телефоне', <div className="blue hp"><Mark s={72} /></div>, [
-    <>Откройте <b>mobi-credit.vercel.app</b>, впишите {mail ? 'почту или логин' : 'логин'} и пароль. {mail ? 'Логин сотруднику' : 'Их'} выдаёт магазин{mail ? '' : ' или администратор'}.</>,
+    <>Откройте <b>{SITE}</b>, впишите {mail ? 'почту или логин' : 'логин'} и пароль. {mail ? 'Логин сотруднику' : 'Их'} выдаёт магазин{mail ? '' : ' или администратор'}.</>,
     ...(mail ? ['«Войти через Google» откроет магазин без пароля, если он создан с этой почтой или она добавлена в «Почта для входа».'] : []),
     'Сайт запоминает вход. Пароль снова понадобится, только если нажать «Выйти» или войти с другого телефона.',
     'Иконка на iPhone: «Поделиться», «На экран Домой», «Добавить».',

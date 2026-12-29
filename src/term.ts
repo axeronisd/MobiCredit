@@ -44,7 +44,7 @@ export function termOf(t: Tenant, now: number): Term {
 }
 export const isShut = (t: Tenant | null | undefined, now: number) => !!t && termOf(t, now).kind === 'expired';
 
-// What a payment made now would give. The server counts the same way (api/index.ts, settle).
+// What a payment made now would give. The server counts the same way (server/index.ts, settle).
 export const afterPayment = (t: Tenant, days: number, now: number) => {
   const end = Math.max(now, at(t.paidUntil)) + days * DAY;
   return dateOf(dayNo(Math.ceil((end + ZONE) / DAY) * DAY - ZONE - 1));

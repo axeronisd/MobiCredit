@@ -1,5 +1,6 @@
 // Checks firestore.rules on the local Firebase emulators (never the live base).
 // Run: npm run test:rules
+import live from '../firebase-applet-config.json' with { type: 'json' };
 import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from 'firebase/auth';
 import {
@@ -7,7 +8,7 @@ import {
 } from 'firebase/firestore';
 
 const PROJECT = 'demo-mobicredit';
-const DB = 'ai-studio-7a4b6ab8-6410-4a10-b272-2d6641cbe84f';
+const DB = live.firestoreDatabaseId;
 const REST = `http://${process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080'}/v1/projects/${PROJECT}/databases/${DB}/documents`;
 
 // Seeding bypasses the rules ("Bearer owner" works only on the emulator).

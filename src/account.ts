@@ -1,5 +1,5 @@
 // Ways into the service: a login given out by a shop or the admin, a real email with a password, Google.
-// Letters, Google and password reset are done by Firebase; a new shop is made by the server (api/index.ts).
+// Letters, Google and password reset are done by Firebase; a new shop is made by the server (server/index.ts).
 import {
   browserPopupRedirectResolver, createUserWithEmailAndPassword, EmailAuthProvider, GoogleAuthProvider, linkWithCredential, linkWithPopup,
   reauthenticateWithCredential, sendEmailVerification, sendPasswordResetEmail, signInWithCustomToken, signInWithEmailAndPassword,

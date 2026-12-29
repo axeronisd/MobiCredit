@@ -1,6 +1,7 @@
 // Once after the release: what is new, and for the owner of a shop the terms. Put off, the terms come back alone.
 import React, { useEffect, useRef, useState } from 'react';
 import { DOCS } from '../legal';
+import { SITE } from '../move';
 import { draw } from '../stack';
 import { Ic, Mark, Note, Sheet, StackView, type IconName } from './parts';
 import './news.css';
@@ -46,6 +47,7 @@ export function News(p: NewsProps) {
         <Mark s={26} /><StackView d={PILE} />
         <h2 tabIndex={-1} data-first>{news ? <>MobiCredit теперь<br />MobileCredit</> : <>Условия<br />и политика данных</>}</h2>
         <p>{!news ? <>Прочитайте, когда будет удобно. {free}</> : p.role === 'manager' ? <>Договоры, платежи и сотрудники на месте. Логин и пароль прежние. {free}</> : <>Договоры и платежи на месте.<br />Логин и пароль прежние.</>}</p>
+        {news && <p id="new_address">Новый адрес: <b>{SITE}</b>, сохраните его</p>}
       </div>
       {news && <ul>{items.map(([icon, title, about]) => <li key={title}><span><Ic n={icon} /></span><div><b>{title}</b><small>{about}</small></div></li>)}</ul>}
       <div className="go">

@@ -1,18 +1,18 @@
 /* What changed in the service: once per login */
 .news{padding:0} .news ul{display:grid;gap:18px;padding:22px 20px 8px}
-.news .top5{display:flex;flex-direction:column;justify-content:flex-end;min-height:226px;padding:20px 20px 22px;--light:64% 92% at 104% 6%;--dark:150% 130% at 96% -10%}
+.news .top5{display:flex;flex-direction:column;justify-content:flex-end;min-height:226px;padding:74px 20px 22px;--light:64% 92% at 104% 6%;--dark:150% 130% at 96% -10%}
 .news .top5 .stk{position:absolute;z-index:-1;right:-30px;top:-30px;height:142px;width:auto} .news .top5 .mark{position:absolute;left:20px;top:20px;width:36px;height:36px}
 .news h2{font-size:30px;font-weight:700;letter-spacing:-.035em;line-height:1.08;outline:0} .news .top5 p{margin-top:10px;font-size:16px;line-height:1.35;text-wrap:pretty}
 .news li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;align-items:center}
 .news li>span{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:var(--ice2);color:var(--blue)}
 .news li b{display:block;font-size:17px;font-weight:600;letter-spacing:-.01em} .news li small{display:block;font-size:15px;line-height:1.35;color:var(--mut);text-wrap:pretty}
 .news .go{position:sticky;bottom:0;padding:12px 20px calc(18px + env(safe-area-inset-bottom));background:#fff}
-@media (min-width:1000px){.sheet.news{inset:0;margin:auto;width:460px;height:fit-content;border-radius:var(--r1)} .news .top5{min-height:236px;padding:28px 28px 24px} .news .top5 .mark{left:28px;top:26px} .news ul{padding:24px 28px 10px} .news .go{padding:14px 28px 28px}}
+@media (min-width:1000px){.sheet.news{inset:0;margin:auto;width:460px;height:fit-content;border-radius:var(--r1)} .news .top5{min-height:236px;padding:80px 28px 24px} .news .top5 .mark{left:28px;top:26px} .news ul{padding:24px 28px 10px} .news .go{padding:14px 28px 28px}}
 @media (max-width:379px){.news h2{font-size:27px}}
 @media (max-width:330px){.news .top5{min-height:0;padding-top:76px} .news .top5 .stk{right:-46px;height:116px} .news h2{font-size:24px} .news li{grid-template-columns:36px minmax(0,1fr);gap:12px} .news li>span{width:36px;height:36px;border-radius:12px}}
 /* The terms for the owner of a shop that worked here before: right above the button, so nobody accepts what is not on the screen */
-.news.two .top5{min-height:0;padding-top:74px} .news.two ul{gap:15px;padding-bottom:22px}
+.news.two .top5{min-height:0} .news.two ul{gap:15px;padding-bottom:22px}
 .news.two .go{padding:12px 20px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -1px 0 var(--line)}
 .news .law{margin-bottom:12px;font-size:16px;line-height:1.45;text-wrap:pretty} .news .law a{padding:8px 0;font-weight:600;color:var(--blue);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px;text-decoration-color:#a9c0f7}
 .news .go .lnk{display:flex;margin:4px auto 0;min-height:44px}
-@media (min-width:1000px){.news.two ul{padding-bottom:26px} .news.two .top5{padding-top:80px} .news.two .go{padding:16px 28px 10px}}
+@media (min-width:1000px){.news.two ul{padding-bottom:26px} .news.two .go{padding:16px 28px 10px}}

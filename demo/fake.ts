@@ -63,15 +63,12 @@ interface How { merge?: boolean }
 export const put = (r: Ref, d: Rec, how?: How) => { base[r.col].set(r.id, copy(how?.merge ? { ...base[r.col].get(r.id), ...d } : d)); if (r.col === 'users') logins.set(d.login.toLowerCase(), r.id); watchers.forEach((w) => w()); };
 export const setDoc = async (r: Ref, d: Rec, how?: How) => { await reach(); put(r, d, how); };
 export const deleteDoc = async (r: Ref) => { await reach(); base[r.col].delete(r.id); watchers.forEach((w) => w()); };
-export const writeBatch = (_: unknown) => {
-  const gone: Ref[] = [];
-  return { delete: (r: Ref) => void gone.push(r), commit: async () => { await reach(); gone.forEach((r) => base[r.col].delete(r.id)); watchers.forEach((w) => w()); } };
-};
-export async function runTransaction<T>(_: unknown, work: (tx: { get(r: Ref): Promise<ReturnType<typeof snap>>; set(r: Ref, d: Rec, how?: How): void }) => Promise<T>) {
+export async function runTransaction<T>(_: unknown, work: (tx: { get(r: Ref): Promise<ReturnType<typeof snap>>; set(r: Ref, d: Rec, how?: How): void; delete(r: Ref): void }) => Promise<T>) {
   await reach();
-  let write = () => {};
-  const result = await work({ get: async (r) => snap(r.id, base[r.col].get(r.id)), set: (r, d, how) => { write = () => put(r, d, how); } });
-  write();
+  const writes: (() => void)[] = [];
+  const result = await work({ get: async (r) => snap(r.id, base[r.col].get(r.id)), set: (r, d, how) => { writes.push(() => put(r, d, how)); }, delete: (r) => { writes.push(() => { base[r.col].delete(r.id); }); } });
+  writes.forEach((w) => w());
+  watchers.forEach((w) => w());
   return result;
 }
 
@@ -81,7 +78,7 @@ const person = (uid: string, email: string, providerId = 'password'): User => ({
 interface Auth { currentUser: User | null }
 const listeners = new Set<(u: User | null) => void>();
 let main: Auth;
-export const browserLocalPersistence = {}, indexedDBLocalPersistence = {}, inMemoryPersistence = {};
+export const browserLocalPersistence = {}, inMemoryPersistence = {};
 export const connectAuthEmulator = () => {};
 export const initializeAuth = (): Auth => { const a = { currentUser: null }; main ??= a; return a; };
 const enter = (a: Auth, u: User | null) => { a.currentUser = u; if (a === main) listeners.forEach((l) => l(u)); };

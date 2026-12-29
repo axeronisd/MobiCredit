@@ -28,10 +28,11 @@ import { EmptyClients, EmptySlab, EmptyWide, LoadingPhone, LoadingWide, More, Op
 import { later } from './ui/later';
 import { inShort, inWords, NoPay, Refuse, TermBar, type TermProps } from './ui/Term';
 import { cap, fullName, longDate, NB, ROLE_SHORT, som, time } from './ui/words';
-import { collection, doc, deleteDoc, onSnapshot, query, where, getDoc, getDocs, writeBatch } from 'firebase/firestore';
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type OAuthCredential, type User } from 'firebase/auth';
-import { db, auth, handleFirestoreError, OperationType, changeContract, createContract, SaveError, loginToEmail, authPassword } from './firebase';
-import { ApiError, enter, enterWithGoogle, googleTrouble, inApp, joinGoogle, mailOf, noAnswer, realEmail, stepOf, tooOften } from './account';
+import { collection, doc, onSnapshot, query, where, getDoc, getDocs } from 'firebase/firestore';
+import { onAuthStateChanged, signInWithCustomToken, signInWithEmailAndPassword, signOut, type OAuthCredential, type User } from 'firebase/auth';
+import { db, auth, changeContract, createContract, removeForGood, SaveError, loginToEmail, authPassword } from './firebase';
+import { cameCode, cameLogin, cameOver, goBack, SITE } from './move';
+import { api, ApiError, enter, enterWithGoogle, googleTrouble, inApp, joinGoogle, mailOf, noAnswer, realEmail, stepOf, tooOften } from './account';
 import { useTenants } from './tenants';
 import { termOf, today as bishkek, type Tenant } from './term';
 import { lastWays, serverNow, useWays } from './ways';
@@ -62,16 +63,8 @@ const cameBill = /^[0-9a-f-]{36}$/.test(came.get('paid') ?? '') ? came.get('paid
 const cameHelp = came.has('help');
 if (cameNote || cameHelp) history.replaceState(null, '', location.pathname);
 
-// The old version kept users signed in with the password saved in the browser: take it once so the update
-// does not log anyone out (many never typed it again), then wipe every old copy of passwords and contracts.
-let oldSession: { login: string; password: string; signedIn: boolean } | null = {
-  login: localStorage.getItem('installments-saved-login') || '',
-  password: localStorage.getItem('installments-saved-password') || '',
-  signedIn: localStorage.getItem('isLoggedIn') === 'true',
-};
-if (!oldSession.login || !oldSession.password) oldSession = null;
-['installments-users-v1', 'installments-saved-password', 'clients-database-v2', 'isLoggedIn', 'installments-current-user']
-  .forEach((k) => localStorage.removeItem(k));
+// The page cannot tell a silent server from a bad line, so it does not send the person to mend their internet
+const SILENT = 'Сервер не отвечает. Данные на месте. Если другие сайты открываются, дело не в вашем интернете.';
 
 const loginErrorText = (e: any, ways?: unknown) =>
   noAnswer(e) ? 'Нет связи с сервером. Проверьте интернет.' :
@@ -109,14 +102,15 @@ export default function App() {
   const canPay = canEdit || currentUser?.role === 'cashier'; // cashier: accepts payments, nothing else
 
   const [login, setLogin] = useState(() => {
-    return localStorage.getItem('installments-saved-login') || '';
+    return cameLogin || localStorage.getItem('installments-saved-login') || '';
   });
-  // Old version kept the password typed in on the login form after «Выйти»: keep that once
-  const [password, setPassword] = useState(() => (oldSession && !oldSession.signedIn ? oldSession.password : ''));
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
-  const [loginNote, setLoginNote] = useState(cameNote ?? (cameBill && 'Войдите, чтобы увидеть, прошла ли оплата.'));
+  const [loginNote, setLoginNote] = useState(cameNote ?? (cameBill ? 'Войдите, чтобы увидеть, прошла ли оплата.' : cameOver ? `Сервис переехал на ${SITE}. Войдите здесь с прежним логином и паролем.` : null));
+  const moveCode = useRef(cameCode); // the sign-in on its way from the old address
+  const [moveTrouble, setMoveTrouble] = useState<'silent' | 'late' | null>(null);
   // Somebody on the way to a shop of their own: filling the form, or already signed in but without a shop
   const [join, setJoin] = useState<{ user: User | null; step: 'signup' | 'mail' | 'new' } | null>(null);
   const [google, setGoogle] = useState<OAuthCredential | null>(null); // came through Google just now
@@ -194,14 +188,19 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (switching.current) return;
       if (!user) {
-        const old = oldSession?.signedIn ? oldSession : null;
-        oldSession = null;
-        if (old) {
+        const code = moveCode.current;
+        if (code) {
           try {
-            await signInWithLogin(old.login, old.password);
+            const { token } = await api<{ token: string }>('arrive', { code });
+            if (!active) return;
+            await signInWithCustomToken(auth, token);
+            api('arrive', { code, done: true }).catch(() => {}); // unheard: the old address may bring the same sign-in once more
             return; // the listener fires again with the signed-in user
-          } catch {
-            // saved password no longer valid: show the login form
+          } catch (e) {
+            console.error('Sign-in not moved', e);
+            const status = e instanceof ApiError ? e.status : 0;
+            if (status === 403) setLoginError((e as ApiError).message);
+            else setMoveTrouble(status === 410 ? 'late' : 'silent');
           }
         }
         setCurrentUser(null);
@@ -212,6 +211,7 @@ export default function App() {
         return;
       }
 
+      moveCode.current = null; // whoever is signed in here stays, also after the move has just worked
       setAuthReady(false);
       setProfileLoadError(false);
       try {
@@ -601,6 +601,10 @@ export default function App() {
   const openDemo = () => location.assign('/demo/');
 
   // Delete user account: the login stops working (rules require a profile); the shop's contracts stay
+  const notRemoved = (what: 'Договор' | 'Логин', e: unknown) => {
+    const { sent, message } = e as SaveError;
+    tell(sent ? `${what}: ответа нет` : `${what} не удалён`, message);
+  };
   const handleDeleteUserAccount = async (u: UserAccount) => {
     if ((u.login === 'admin' && u.role === 'admin') || u.id === currentUser?.id) return;
     if (!await ask({
@@ -609,11 +613,10 @@ export default function App() {
     })) return;
     if (off) return void tell('Логин не удалён', 'Нет связи с сервером. Повторите, когда она вернётся.');
     try {
-      await deleteDoc(doc(db, 'users', u.id));
+      await removeForGood(doc(db, 'users', u.id));
       setToast(`Логин ${u.login} удалён`);
-    } catch (error) {
-      console.error('Delete login failed', error);
-      tell('Логин не удалён', 'Сервер не ответил или у вашего логина нет на это права. Попробуйте ещё раз.');
+    } catch (e) {
+      notRemoved('Логин', e);
     }
   };
 
@@ -643,15 +646,11 @@ export default function App() {
     try {
       // The marks go in the same write, seen here or not: one may have come from another phone while the question was open.
       // `null` = the published rules know no marks yet and would refuse the whole write
-      const gone = writeBatch(db);
-      gone.delete(doc(db, 'clients', c.id));
-      if (contacts) gone.delete(doc(db, 'contacts', c.id));
-      await gone.commit();
+      await removeForGood(doc(db, 'clients', c.id), ...(contacts ? [doc(db, 'contacts', c.id)] : []));
       closeClientCard();
       setToast('Договор удалён');
     } catch (e) {
-      handleFirestoreError(e, OperationType.DELETE, `clients/${c.id}`);
-      tell('Договор не удалён', 'Сервер не ответил или у вашего логина нет на это права. Попробуйте ещё раз.');
+      notRemoved('Договор', e);
     }
   };
 
@@ -989,7 +988,12 @@ export default function App() {
     }
     if (!authReady) return null;
     if (profileLoadError) {
-      return <Trouble title="Не удалось загрузить профиль" text="Вход сохранён. Проверьте соединение и повторите загрузку, пароль вводить заново не нужно." onRetry={() => { setAuthReady(false); setProfileRetry((n) => n + 1); }} onExit={() => { setProfileLoadError(false); handleLogout(); }} />;
+      return <Trouble title="Не удалось загрузить профиль" text={`${SILENT} Пароль вводить заново не нужно.`} onRetry={() => { setAuthReady(false); setProfileRetry((n) => n + 1); }} onExit={() => { setProfileLoadError(false); handleLogout(); }} />;
+    }
+    if (moveTrouble) {
+      const late = moveTrouble === 'late', byPassword = () => { moveCode.current = null; setMoveTrouble(null); };
+      return <Trouble title={late ? 'Вход не перенёсся' : 'Сервис переехал, но ответа нет'} text={late ? 'Так бывает, если связь прервалась. Договоры на месте. Нажмите кнопку, и мы попробуем ещё раз.' : SILENT} retry={late ? 'Попробовать ещё раз' : undefined} exit="Войти с паролем"
+        onRetry={late ? goBack : () => { setMoveTrouble(null); setAuthReady(false); setProfileRetry((n) => n + 1); }} onExit={byPassword} />;
     }
     if (!currentUser || !nav || !people) {
       return helpOut ? <Help wide={wide} out mail={ways?.launched} onBack={() => { setHelpOut(false); setActiveTab('home'); }} /> : <Login wide={wide} login={login} password={password} shown={showPassword} busy={isLoading} error={loginError} note={loginNote} ways={ways}
@@ -997,7 +1001,7 @@ export default function App() {
         onLogin={setLogin} onPassword={setPassword} onShow={() => setShowPassword(!showPassword)} onSubmit={handleLoginSubmit} onDemo={openDemo} onHelp={() => setHelpOut(true)} />;
     }
     if (dataLoadError) {
-      return <Trouble title="Не удалось загрузить данные" text="Проверьте соединение и повторите загрузку. Пока данные не получены, суммы и количество не показываются как нули." onRetry={() => { setUsersLoaded(false); setClientsLoaded(false); setDataRetry((n) => n + 1); }} onExit={handleLogout} />;
+      return <Trouble title="Не удалось загрузить данные" text={SILENT} onRetry={() => { setUsersLoaded(false); setClientsLoaded(false); setDataRetry((n) => n + 1); }} onExit={handleLogout} />;
     }
     const loading = !loaded, blank = !shopClients.length, first = { onNew: nav.onNew, onHelp: home.onHelp };
     const exits = { onPassword: people.onPassword, onExit: handleLogout };

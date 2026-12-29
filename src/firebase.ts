@@ -1,9 +1,10 @@
 /// <reference types="vite/client" />
 import { initializeApp, deleteApp, FirebaseOptions } from 'firebase/app';
-import { initializeAuth, connectAuthEmulator, browserLocalPersistence, indexedDBLocalPersistence, inMemoryPersistence, Auth } from 'firebase/auth';
-import { getFirestore, initializeFirestore, connectFirestoreEmulator, doc, getDoc, runTransaction } from 'firebase/firestore';
+import { initializeAuth, connectAuthEmulator, browserLocalPersistence, inMemoryPersistence, Auth } from 'firebase/auth';
+import { getFirestore, initializeFirestore, connectFirestoreEmulator, doc, getDoc, runTransaction, type DocumentReference } from 'firebase/firestore';
 import type { ClientInstallment } from './types';
 import liveConfig from '../firebase-applet-config.json';
+import { SITE } from './move';
 import { authPassword, loginToEmail, takeLogin } from './account';
 import { isShut, type Tenant } from './term';
 import { serverNow } from './ways';
@@ -14,8 +15,8 @@ export { authPassword, loginToEmail };
 const useEmulators = !!import.meta.env.VITE_EMULATORS;
 const firebaseConfig: FirebaseOptions & { firestoreDatabaseId: string } =
   useEmulators ? { ...liveConfig, projectId: 'demo-mobicredit' }
-    // On the live site Google's window works through our own address (vercel.json, /__/) and names it instead of a technical one
-    : { ...liveConfig, ...(location.host === 'mobi-credit.vercel.app' && { authDomain: location.host }) };
+    // On the live site Google's window works through our own address (Hosting answers /__/ itself) and names it instead of a technical one
+    : { ...liveConfig, ...(location.host === SITE && { authDomain: SITE }) };
 
 const withEmulator = (a: Auth) => {
   if (useEmulators) connectAuthEmulator(a, 'http://127.0.0.1:9099', { disableWarnings: true });
@@ -26,8 +27,7 @@ const app = initializeApp(firebaseConfig);
 // An empty field that got into a contract as `undefined` is left out instead of stopping the whole write
 export const db = initializeFirestore(app, { ignoreUndefinedProperties: true }, firebaseConfig.firestoreDatabaseId); /* CRITICAL: The app will break without this line */
 // Not getAuth(): on phones it makes every start wait for Google's popup sign-in scripts, which this app never uses.
-// Sign-in is kept in localStorage; IndexedDB is listed only to pick up sessions saved there before.
-export const auth = withEmulator(initializeAuth(app, { persistence: [browserLocalPersistence, indexedDBLocalPersistence] }));
+export const auth = withEmulator(initializeAuth(app, { persistence: browserLocalPersistence }));
 if (useEmulators) connectFirestoreEmulator(db, '127.0.0.1', 8080);
 
 // Creates a login without signing the current user out: the sign-up runs in a throwaway second Firebase app.
@@ -45,53 +45,6 @@ export async function createLogin(login: string, password: string, movedFrom?: s
   } finally {
     await deleteApp(tmp);
   }
-}
-
-export enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  }
-}
-
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo: auth.currentUser?.providerData?.map(provider => ({
-        providerId: provider.providerId,
-        email: provider.email,
-      })) || []
-    },
-    operationType,
-    path
-  };
-  // Only logs: throwing here skipped the message the caller shows to the person right after
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
 }
 
 // Its message is shown to the person as is. `sent`: a write went out and no answer came, so it may still be saved.
@@ -194,5 +147,25 @@ export async function createContract(contract: ClientInstallment, sentBefore = f
   return Promise.race([
     work(),
     new Promise<never>((_, fail) => setTimeout(() => { expired = true; fail(unknown()); }, SAVE_TIMEOUT)),
+  ]);
+}
+
+// Deleting for good, all or nothing. A plain delete waits in a queue: the screen shows it gone, and with the page closed it never
+// happens, so a dismissed cashier would still get in. Here everything stays on the screen until the server has confirmed.
+export async function removeForGood(...refs: DocumentReference[]): Promise<void> {
+  let expired = false, tries = 0;
+  const silent = () => new SaveError('Сервер не ответил, поэтому пока неизвестно, удалено или нет. Когда связь вернётся, посмотрите в список: если запись осталась, удалите ещё раз.', true);
+  await Promise.race([
+    runTransaction(db, async (tx) => {
+      if (expired) throw silent(); // the person already saw the message, do not delete behind their back
+      tries++;
+      refs.forEach((ref) => tx.delete(ref));
+    }).catch((e) => {
+      if (e instanceof SaveError) throw e;
+      console.error('Not deleted', e);
+      // Refused on a second try: the first one may have deleted it, only its answer was lost
+      throw e?.code === 'permission-denied' && tries === 1 ? new SaveError('У вашего логина нет на это права. Ничего не удалено.') : silent();
+    }),
+    new Promise<never>((_, fail) => setTimeout(() => { expired = true; fail(silent()); }, SAVE_TIMEOUT)),
   ]);
 }

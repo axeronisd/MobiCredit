@@ -1,4 +1,4 @@
-// The server of the preview (api/index.ts plays it on the site): registration, the terms of shops and the subscription, all in the page's memory.
+// The server of the preview (server/index.ts plays it on the site): registration, the terms of shops and the subscription, all in the page's memory.
 // The demo inside the site goes without it, so nobody there is offered to register or to pay.
 import { base, onLetter, put, Timestamp } from './fake.ts';
 

@@ -156,14 +156,14 @@ export const LoadingWide = ({ online }: { online: boolean }) => (
   </>
 );
 
-export const Trouble = ({ title, text, onRetry, onExit }: { title: string; text: string; onRetry: () => void; onExit: () => void }) => (
+export const Trouble = ({ title, text, retry = 'Повторить', exit, onRetry, onExit }: { title: string; text: string; retry?: string; exit?: string; onRetry: () => void; onExit: () => void }) => (
   <main className="mc lost">
     <div>
       <Bare layers={6} W={40} gap={7} h={5} />
       <h1>{title}</h1>
       <p>{text}</p>
-      <button type="button" className="btn xl" id="btn_retry" onClick={onRetry}>Повторить</button>
-      <button type="button" className="lnk" onClick={onExit}><Ic n="exit" s={20} />Выйти</button>
+      <button type="button" className="btn xl" id="btn_retry" onClick={onRetry}>{retry}</button>
+      <button type="button" className="lnk" onClick={onExit}>{exit ?? <><Ic n="exit" s={20} />Выйти</>}</button>
     </div>
   </main>
 );

@@ -1,6 +1,6 @@
 // The terms and the privacy policy become pages of the site here.
 // A folder is an edition, its name is the day the edition came out; editions already accepted by shops are never changed or deleted.
-// Who runs the service (name, address, numbers) is in the settings of Vercel: this repository is open to everybody.
+// Who runs the service (name, address, numbers) is in a file outside this repository (tools/ship.mjs), because this one is open to everybody.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'vite';
@@ -19,7 +19,7 @@ export function documents(env: Record<string, string | undefined>, as = ''): Plu
   const days = readdirSync(import.meta.dirname).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)).concat(as || []).sort();
   const missing = NEED.filter((k) => !env[k]?.trim());
   const on = NEED.some((k) => k.startsWith('LEGAL_') && !missing.includes(k));
-  if (on && missing.length) throw new Error(`Условия и политика не собраны. В настройках Vercel не хватает: ${missing.join(', ')}`);
+  if (on && missing.length) throw new Error(`Условия и политика не собраны. В файле с настройками не хватает: ${missing.join(', ')}`);
   if (on && !days.length) throw new Error('Условия и политика не собраны. Папке legal/next нужно имя: день выкладки, например legal/2027-01-31');
 
   const digits = (env.SUPPORT_WHATSAPP ?? '').replace(/\D/g, '');

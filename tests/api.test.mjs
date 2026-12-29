@@ -1,4 +1,4 @@
-// Server part (api/index.ts) on the local Firebase emulators. Finik is played by this file.
+// Server part (server/index.ts) on the local Firebase emulators. Finik is played by this file.
 // Run: npm run test:rules
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, createSign, createPublicKey, createHash } from 'node:crypto';
@@ -7,19 +7,19 @@ const shopKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const pem = (k, type) => k.export({ type, format: 'pem' });
 Object.assign(process.env, {
   FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080', FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099',
-  FIREBASE_SERVICE_ACCOUNT: '{"project_id":"demo-mobicredit"}',
+  GCLOUD_PROJECT: 'demo-mobicredit',
   SUPPORT_WHATSAPP: '+996 555 000 111', FINIK_API_KEY: 'f-key', FINIK_ACCOUNT_ID: 'our-account', FINIK_PRIVATE_KEY: pem(shopKeys.privateKey, 'pkcs8').replace(/\n/g, '\\n'),
 });
 
 const SITE = 'https://shop.test';
-const { default: server, finikText, finikSigned, finikKey, normalizePhone, mailbox, settle, dayEnd } = await import('../api/index.ts');
+const { default: server, finikText, finikSigned, finikKey, normalizePhone, mailbox, settle, dayEnd } = await import('../server/index.ts');
 const { getAuth } = await import('firebase-admin/auth');
 const { getFirestore, Timestamp } = await import('firebase-admin/firestore');
 const { initializeApp } = await import('firebase/app');
 const web = await import('firebase/auth');
 const store = await import('firebase/firestore');
 const live = (await import('../firebase-applet-config.json', { with: { type: 'json' } })).default;
-const DB = 'ai-studio-7a4b6ab8-6410-4a10-b272-2d6641cbe84f', DAY = 864e5;
+const DB = live.firestoreDatabaseId, DAY = 864e5;
 
 let passed = 0;
 const check = async (name, f) => { try { await f(); passed++; } catch (e) { console.error(`FAIL  ${name}\n`, e); process.exitCode = 1; } };
@@ -39,7 +39,7 @@ globalThis.fetch = async (input, init) => {
 
 // ---- a page of our site
 const ask = (method, path, body, headers = {}) => server.fetch(new Request(SITE + path, {
-  method, headers: { 'x-forwarded-for': '10.0.0.1', ...(method === 'POST' && { origin: SITE, 'content-type': 'application/json' }), ...headers },
+  method, headers: { ...(method === 'POST' && { origin: SITE, 'content-type': 'application/json' }), ...headers },
   body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
 }));
 const post = async (path, body, token, headers = {}) => { const r = await ask('POST', path, body ?? {}, { ...(token && { authorization: `Bearer ${token}` }), ...headers }); return { status: r.status, ...(await r.json()) }; };
@@ -51,7 +51,7 @@ function phone() { // one more device: its own sign-in, its own view of the base
   const base = store.getFirestore(app, DB); store.connectFirestoreEmulator(base, '127.0.0.1', Number((process.env.FIRESTORE_EMULATOR_HOST ?? ':8080').split(':')[1]));
   return { auth, base, token: () => auth.currentUser.getIdToken(true) };
 }
-await ask('GET', '/api/ways'); // starts the server's own Firebase app
+await ask('POST', '/api/keep-login', {}, { authorization: 'Bearer nobody' }); // starts the server's own Firebase app
 const db = getFirestore(DB);
 const read = async (path) => (await db.doc(path).get()).data();
 await Promise.all(['tenants', 'limits', 'billing', 'trials', 'logins', 'settings', 'agreements'].map(async (n) => Promise.all((await db.collection(n).get()).docs.map((d) => d.ref.delete()))));
@@ -126,10 +126,10 @@ await check('free days are given once: same phone, same mailbox, account deleted
   shop = back; await db.doc(`users/${shop.uid}`).set({ id: shop.uid, login: 'Мой магазин', role: 'manager', tenantId: tenant, createdAt: '29.12.2026' });
 });
 await check('one person cannot close registration for everybody', async () => {
-  const noisy = await newcomer('noisy'), token = await noisy.token(), from = (n) => ({ 'x-forwarded-for': `10.9.0.${n % 10}` });
-  const many = await Promise.all(Array.from({ length: 60 }, (_, i) => post('/api/shop', FORM, token, from(i))));
+  const noisy = await newcomer('noisy'), token = await noisy.token();
+  const many = await Promise.all(Array.from({ length: 60 }, () => post('/api/shop', FORM, token)));
   assert.deepEqual([...new Set(many.map((r) => r.status))], [409]);
-  assert.equal(await read(`limits/${createHash('sha256').update('shop-ip:10.9.0.1').digest('hex').slice(0, 40)}`), undefined);
+  assert.equal(await read(`limits/${createHash('sha256').update(`shop-mail:${noisy.email}`).digest('hex').slice(0, 40)}`), undefined);
 });
 await check('a pass taken before the email was confirmed does not open the shop', async () => {
   const thief = await newcomer('victim', false); await thief.token();
@@ -186,14 +186,13 @@ await check('a taken login cannot be claimed by another account', async () => {
 await check('trouble at Google is not called a wrong password', async () => {
   const real = globalThis.fetch;
   globalThis.fetch = (input, init) => String(input?.url ?? input).includes('signInWithPassword') ? new Response('{"error":{"message":"TOO_MANY_ATTEMPTS_TRY_LATER : later"}}', { status: 400 }) : real(input, init);
-  try { assert.equal((await quiet(() => post('/api/login', { email: hidden, password: 'from-letter' }, undefined, { 'x-forwarded-for': '10.0.0.6' }))).status, 503); } finally { globalThis.fetch = real; }
+  try { assert.equal((await quiet(() => post('/api/login', { email: hidden, password: 'from-letter' }))).status, 503); } finally { globalThis.fetch = real; }
 });
 await check('password guessing through the server is limited', async () => {
-  const many = []; for (let i = 0; i < 25; i++) many.push((await post('/api/login', { email: hidden, password: `x${i}` }, undefined, { 'x-forwarded-for': '10.0.0.7' })).status);
-  assert.ok(many.includes(429) && many.at(-1) === 429);
-  assert.ok((await post('/api/login', { email: hidden, password: 'from-letter' }, undefined, { 'x-forwarded-for': '10.0.0.8' })).token); // the owner on another address still gets in
-  for (let i = 0; i < 100; i++) many.push((await post('/api/login', { email: hidden, password: `y${i}` }, undefined, { 'x-forwarded-for': `10.1.0.${i % 20}` })).status);
-  assert.equal(many.filter((s) => s === 401).length <= 100, true); assert.equal(many.at(-1), 429); // a hundred a day from all addresses together
+  const many = []; for (let i = 0; i < 25; i++) many.push((await post('/api/login', { email: hidden, password: `x${i}` })).status);
+  assert.ok((await post('/api/login', { email: hidden, password: 'from-letter' })).token); // the owner still gets in after somebody's few tries
+  for (let i = 0; i < 100; i++) many.push((await post('/api/login', { email: hidden, password: `y${i}` })).status);
+  assert.equal(many.filter((s) => s === 401).length <= 100, true); assert.equal(many.at(-1), 429); // a hundred a day
 });
 
 // ---- subscription

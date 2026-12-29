@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { draw } from '../stack';
 import { addMonths } from '../contract';
 import { Ic, Mark, Note, StackView } from './parts';
-import { daysWord, longDate, NB } from './words';
+import { daysWord, longDate, NB, waLink } from './words';
 import type { Ways } from '../ways';
 import './login.css';
 
@@ -80,6 +80,7 @@ export function Login({ wide, login, password, shown, busy, error, note, ways, o
         <div className="quiet">
           <button type="button" className="lnk" id="btn_demo_signin" onClick={onDemo} disabled={busy}>Посмотреть демо</button>
           <button type="button" className="lnk" id="link_help_login" onClick={onHelp}>Как пользоваться</button>
+          {ways?.support && <a className="lnk" id="link_support_login" href={waLink(ways.support, 'Не получается войти в MobileCredit')} target="_blank" rel="noreferrer">Не получается войти? WhatsApp</a>}
         </div>
       </form>
     </main>

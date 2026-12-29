@@ -132,7 +132,7 @@ service cloud.firestore {
         && (isAdmin() || (resource.data.role in ['viewer', 'cashier'] && canWriteTenant(resource.data.tenantId)));
     }
 
-    // Shops that registered themselves. Created only by the server (api/index.ts); the admin may prolong them by hand.
+    // Shops that registered themselves. Created only by the server (server/index.ts); the admin may prolong them by hand.
     // Its other collections (trials, limits, logins) are closed by the safety net above.
     match /tenants/{tenantId} {
       allow read: if hasProfile() && (isAdmin() || me().tenantId == tenantId);

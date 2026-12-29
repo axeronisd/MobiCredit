@@ -1,11 +1,11 @@
-// Ways into the service (src/account.ts) with the server (api/index.ts) on the local emulators. Letters are read from the emulator.
+// Ways into the service (src/account.ts) with the server (server/index.ts) on the local emulators. Letters are read from the emulator.
 // Run: npm run test:rules
 import assert from 'node:assert/strict';
 
-Object.assign(process.env, { FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080', FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099', FIREBASE_SERVICE_ACCOUNT: '{"project_id":"demo-mobicredit"}' });
+Object.assign(process.env, { FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080', FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099', GCLOUD_PROJECT: 'demo-mobicredit' });
 const SITE = 'https://shop.test', AUTH = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`;
 globalThis.location = { origin: SITE };
-const { default: server } = await import('../api/index.ts');
+const { default: server } = await import('../server/index.ts');
 const me = await import('../src/account.ts');
 const web = await import('firebase/auth');
 const { initializeApp } = await import('firebase/app');
@@ -16,10 +16,10 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = (input, init) => {
   if (!String(input).startsWith('/api/')) return realFetch(input, init);
   calls++;
-  return serverOn ? server.fetch(new Request(SITE + input, { ...init, headers: { ...init.headers, origin: SITE, 'x-forwarded-for': '10.1.0.1' } })) : Promise.resolve(new Response('<html>', { status: 404 }));
+  return serverOn ? server.fetch(new Request(SITE + input, { ...init, headers: { ...init.headers, origin: SITE } })) : Promise.resolve(new Response('<html>', { status: 404 }));
 };
 await server.fetch(new Request(`${SITE}/api/ways`));
-const db = getFirestore('ai-studio-7a4b6ab8-6410-4a10-b272-2d6641cbe84f');
+const db = getFirestore((await import('../firebase-applet-config.json', { with: { type: 'json' } })).default.firestoreDatabaseId);
 await db.doc('settings/signup').set({ open: true, trialDays: 3, graceDays: 3 });
 
 let passed = 0, apps = 0;
