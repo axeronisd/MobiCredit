@@ -12,7 +12,7 @@ Object.assign(process.env, {
 });
 
 const SITE = 'https://shop.test';
-const { default: server, finikText, finikSigned, finikKey, normalizePhone, mailbox, settle } = await import('../api/index.ts');
+const { default: server, finikText, finikSigned, finikKey, normalizePhone, mailbox, settle, dayEnd } = await import('../api/index.ts');
 const { getAuth } = await import('firebase-admin/auth');
 const { getFirestore, Timestamp } = await import('firebase-admin/firestore');
 const { initializeApp } = await import('firebase/app');
@@ -71,6 +71,12 @@ await check('closed until the admin opens it in the base', async () => {
   await db.doc('settings/signup').set({ open: true, trialDays: 3, graceDays: 3 });
   assert.deepEqual(await (await ask('GET', '/api/ways')).json(), { open: true, trialDays: 3, pay: true, price: { month: 990, year: 9900 } });
 });
+await check('a term ends at midnight in Bishkek', () => {
+  const at = (s) => new Date(dayEnd(Date.parse(s))).toISOString();
+  assert.equal(at('2027-01-01T14:05:00+06:00'), '2027-01-01T18:00:00.000Z');
+  assert.equal(at('2027-01-01T00:00:01+06:00'), '2027-01-01T18:00:00.000Z');
+  assert.equal(dayEnd(dayEnd(Date.now())), dayEnd(Date.now())); // adding whole days keeps it
+});
 await check('phone numbers and mailboxes', () => {
   for (const p of ['0700123456', '700 123 456', '+996 700 123-456', '996700123456']) assert.equal(normalizePhone(p), '+996700123456');
   for (const p of ['', '123', 'abc', '0'.repeat(12)]) assert.throws(() => normalizePhone(p));
@@ -86,7 +92,7 @@ await check('a new shop: only name, owner and phone come from the page, 3 days f
   assert.notEqual(tenant, shop.uid);
   const t = await read(`tenants/${tenant}`);
   assert.deepEqual([t.plan, t.owner, t.phone, t.email], ['trial', 'Азамат', '+996700123456', shop.email]);
-  assert.equal(Math.round((t.openUntil.toMillis() - Date.now()) / DAY * 100), 300);
+  assert.equal(t.openUntil.toMillis(), dayEnd(Date.now() + 3 * DAY)); // three days and the rest of the last one
 });
 await check('a double press makes one shop', async () => {
   const p = await newcomer('twice'), token = await p.token(), form = { ...FORM, name: 'Дважды', phone: '0700000001' };
@@ -187,14 +193,15 @@ await check('finik: a notice signed by a stranger is refused', async () => {
   assert.equal((await read(`billing/${bill.PaymentId}`)).status, 'new');
 });
 await check('finik: counted once, days add up, 3 spare days, wrong sum and unknown payment open nothing', async () => {
-  const until = async () => { const t = await read(`tenants/${tenant}`); return [t.plan, Math.round((t.paidUntil.toMillis() - Date.now()) / DAY), Math.round((t.openUntil.toMillis() - t.paidUntil.toMillis()) / DAY)]; };
+  const free = dayEnd(Date.now() + 3 * DAY);
+  const until = async () => { const t = await read(`tenants/${tenant}`); return [t.plan, (t.paidUntil.toMillis() - free) / DAY, (t.openUntil.toMillis() - t.paidUntil.toMillis()) / DAY]; };
   const say = (id, amount) => quiet(() => settle({ status: 'succeeded', amount, fields: { paymentId: id }, transactionId: 't1' }));
   const twice = await Promise.all([say(bill.PaymentId, 990), say(bill.PaymentId, 990)]);
   assert.deepEqual(twice.sort(), ['paid', 'repeat']);
-  assert.deepEqual(await until(), ['paid', 34, 3]); // 3 free days were left, a month is added after them
+  assert.deepEqual(await until(), ['paid', 31, 3]); // the free days were left, a month is added after them
   assert.equal(await say(bill.PaymentId, 990), 'repeat');
   await post('/api/pay', { period: 'year' }, await shop.token()); const second = JSON.parse(calls.at(-1).init.body).PaymentId;
-  assert.equal(await say(second, 990), 'wrong-sum'); assert.deepEqual(await until(), ['paid', 34, 3]);
+  assert.equal(await say(second, 990), 'wrong-sum'); assert.deepEqual(await until(), ['paid', 31, 3]);
   assert.equal(await say('00000000-0000-0000-0000-000000000000', 990), 'unknown');
   await db.doc(`tenants/${tenant}`).update({ plan: 'free' });
   await post('/api/pay', { period: 'year' }, await shop.token()).then((r) => assert.match(r.error, /бесплатный/));
@@ -251,7 +258,7 @@ await check('rules: the admin prolongs by hand and changes the free days, nothin
   await store.setDoc(at('settings', 'signup'), { open: true, trialDays: 7, graceDays: 3 });
   for (const bad of [{ trialDays: 400 }, { trialDays: '3' }, { more: 1 }]) await denied(store.setDoc(at('settings', 'signup'), { open: true, trialDays: 3, graceDays: 3, ...bad }));
   const p = await newcomer('week'); await post('/api/shop', { ...FORM, phone: '0700000005' }, await p.token());
-  assert.equal(Math.round(((await read(`tenants/${(await read(`users/${p.uid}`)).tenantId}`)).openUntil.toMillis() - Date.now()) / DAY), 7);
+  assert.equal((await read(`tenants/${(await read(`users/${p.uid}`)).tenantId}`)).openUntil.toMillis(), dayEnd(Date.now() + 7 * DAY));
 });
 
 console.log(`api: ${passed} checks passed`);

@@ -12,6 +12,9 @@ const HOUR = 3_600_000, DAY = 24 * HOUR;
 const MONTH = 31 * DAY; // the longest month: a shop never gets less than it paid for
 const PLANS = { month: { som: 990, time: MONTH }, year: { som: 9900, time: 366 * DAY } };
 
+// A term ends at midnight in Bishkek (UTC+6), never in the middle of a working day
+export const dayEnd = (ms: number) => Math.ceil((ms + 6 * HOUR) / DAY) * DAY - 6 * HOUR;
+
 // The message is shown to the person as is; `more` tells the page what to offer next
 class Say extends Error {
   status: number;
@@ -108,7 +111,7 @@ async function createShop(request: Request, body: any) {
     if (mine.exists) return;
     const again = used.some((m) => m.exists);
     if (again && body.noTrial !== true) throw new Say(409, 'Бесплатные дни на эту почту или этот телефон уже были.', { used: used[1].exists ? 'phone' : 'email' });
-    const until = Timestamp.fromMillis(now + (again ? 0 : trialDays * DAY));
+    const until = Timestamp.fromMillis(again || !trialDays ? now : dayEnd(now + trialDays * DAY));
     marks.forEach((m, i) => used[i].exists || tx.create(m, { tenantId, at: Timestamp.fromMillis(now) }));
     tx.create(profile, { id: who.uid, login: name, role: 'manager', tenantId, createdAt: new Date(now + 6 * HOUR).toISOString().slice(0, 10).split('-').reverse().join('.') });
     tx.create(db.doc(`tenants/${tenantId}`), { id: tenantId, name, owner, phone, email: who.email, plan: 'trial', paidUntil: until, openUntil: until, createdAt: Timestamp.fromMillis(now) });
@@ -226,7 +229,7 @@ export async function settle(body: any) {
     }
     const tenant = db.doc(`tenants/${bill.tenantId}`);
     const was = (await tx.get(tenant)).data();
-    const paidUntil = Math.max(Date.now(), was?.paidUntil?.toMillis() ?? 0) + PLANS[bill.period as keyof typeof PLANS].time;
+    const paidUntil = dayEnd(Math.max(Date.now(), was?.paidUntil?.toMillis() ?? 0) + PLANS[bill.period as keyof typeof PLANS].time);
     tx.update(ref, { status: 'paid', paidAt: Timestamp.now(), finik: String(body.transactionId ?? '') });
     // Free forever, given by the admin meanwhile, stays free
     tx.set(tenant, { plan: was?.plan === 'free' ? 'free' : 'paid', paidUntil: Timestamp.fromMillis(paidUntil), openUntil: Timestamp.fromMillis(paidUntil + graceDays * DAY) }, { merge: true });
