@@ -36,7 +36,7 @@ const hash = (text: string) => createHash('sha256').update(text).digest('hex').s
 // How many free days a new shop gets: settings/signup in the base, so the admin changes it without a release
 async function settings() {
   const s = (await admin().db.doc('settings/signup').get()).data();
-  return { open: s?.open === true, trialDays: (s?.trialDays ?? 3) as number, graceDays: (s?.graceDays ?? 3) as number };
+  return { launched: !!s, open: s?.open === true, trialDays: (s?.trialDays ?? 3) as number, graceDays: (s?.graceDays ?? 3) as number };
 }
 
 // ---- limits: one counter document per key, closed for the browser by the rules
@@ -250,15 +250,19 @@ export async function settle(body: any) {
   });
 }
 
-let ways: { till: number; open: boolean; trialDays: number } | undefined;
+let ways: { till: number; launched: boolean; open: boolean; trialDays: number } | undefined;
 async function route(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const what = `${request.method} ${url.pathname.replace(/\/$/, '')}`;
   if (what === 'GET /api/ways') {
     // Asked by every visitor without signing in, so the base is read at most once a minute
     if (!ways || ways.till < Date.now()) ways = { till: Date.now() + 60_000, ...await settings() };
-    const { open, trialDays } = ways;
-    return json({ open, trialDays, pay: canPay(), price: { month: PLANS.month.som, year: PLANS.year.som } });
+    const { launched, open, trialDays } = ways;
+    // `now`: the page counts days by this clock, a phone may be wrong; `support`: WhatsApp for payments that got lost
+    return json({
+      launched, open, trialDays, pay: canPay(), now: Date.now(), support: (env.SUPPORT_WHATSAPP ?? '').replace(/\D/g, ''),
+      price: { month: PLANS.month.som, year: PLANS.year.som }, days: { month: PLANS.month.time / DAY, year: PLANS.year.time / DAY },
+    });
   }
   if (what === 'POST /api/finik') return finik(request, url);
   if (request.method !== 'POST') throw new Say(404, 'Такой страницы нет.');

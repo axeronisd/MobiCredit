@@ -43,6 +43,10 @@ export async function api<T = { ok: true }>(path: string, body: object, user?: U
   return data;
 }
 
+// What a refusal means for the person: no connection, too many tries, or something else
+export const noAnswer = (e: any) => e?.code === 'auth/network-request-failed' || e?.code === 'auth/timeout' || e instanceof TypeError;
+export const tooOften = (e: any) => e?.code === 'auth/too-many-requests' || e?.code === 'auth/quota-exceeded' || e?.status === 429;
+
 const notFit = (e: any) => ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-login-credentials'].includes(e?.code);
 async function fits(auth: Auth, tries: [email: string, password: string][]) {
   for (const [i, [email, password]] of tries.entries()) {
@@ -51,16 +55,19 @@ async function fits(auth: Auth, tries: [email: string, password: string][]) {
   throw new Error('nothing to try');
 }
 
-export async function enter(auth: Auth, who: string, password: string): Promise<User> {
+// `server`: is there a server that can find a login after it got an email
+export async function enter(auth: Auth, who: string, password: string, server: unknown = true): Promise<User> {
   const hidden = loginToEmail(who), prefixed = authPassword(password);
   // Some old logins look like an email, so they are tried last
   if (isEmail(who)) return fits(auth, [[who.trim(), password], [who.trim(), prefixed], [hidden, prefixed]]);
   try {
     return await fits(auth, [[hidden, prefixed]]);
   } catch (e) {
-    if (!notFit(e)) throw e;
+    if (!notFit(e) || !await server) throw e;
     // The login may have got a real email since: only the server knows which
-    const moved = await api<{ token: string }>('login', { email: hidden, password }).catch((no) => { throw no.status === 429 ? no : e; });
+    // A refusal, or no server at all, is the usual "wrong login or password"; trouble on the way to it is not
+    const moved = await api<{ token?: string }>('login', { email: hidden, password }).catch((no) => { throw no.status && no.status !== 429 && no.status < 500 ? e : no; });
+    if (!moved.token) throw e;
     return (await signInWithCustomToken(auth, moved.token)).user;
   }
 }
@@ -75,19 +82,21 @@ export const passwordGaps = (password: string, byEmail: boolean) => ({ short: pa
 export const goodPassword = (password: string, byEmail: boolean) => { const g = passwordGaps(password, byEmail); return !g.short && !g.plain; };
 const demand = (password: string, byEmail: boolean) => { if (!goodPassword(password, byEmail)) throw Object.assign(new Error('Weak password'), { code: 'auth/weak-password' }); };
 
-const home = () => ({ url: `${location.origin}/?mail=ok` }); // where the page behind the letter offers to go next
+const home = (done = 'mail') => ({ url: `${location.origin}/?${done}=ok` }); // where the page behind the letter offers to go next
 export async function signUp(auth: Auth, email: string, password: string) {
   demand(password, true);
   const { user } = await createUserWithEmailAndPassword(auth, email.trim(), password);
   return user; // the letter is sent by the "check your mail" screen, so a failed letter can simply be sent again
 }
 export const sendLetter = (user: User) => sendEmailVerification(user, home());
+// Before the first letter was opened the person noticed a mistake in the address
+export const sendLetterTo = (user: User, email: string) => verifyBeforeUpdateEmail(user, email.trim(), home());
 export async function letterOpened(user: User) {
   await user.reload();
   if (user.emailVerified) await user.getIdToken(true); // the server and the rules look into the token
   return user.emailVerified;
 }
-export const sendReset = (auth: Auth, email: string) => sendPasswordResetEmail(auth, email.trim(), home());
+export const sendReset = (auth: Auth, email: string) => sendPasswordResetEmail(auth, email.trim(), home('pass'));
 
 // ---- Google. Its scripts are loaded only on this press, so the start of the site stays fast.
 const provider = () => { const g = new GoogleAuthProvider(); g.setCustomParameters({ prompt: 'select_account' }); return g; };
@@ -95,12 +104,31 @@ export async function enterWithGoogle(auth: Auth) {
   const result = await signInWithPopup(auth, provider(), browserPopupRedirectResolver);
   return { user: result.user, credential: GoogleAuthProvider.credentialFromResult(result) };
 }
+// Empty when the person has just closed the window; 'browser' when Google cannot be opened in this browser at all
+export const googleTrouble = (e: any): string =>
+  ['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'].includes(e?.code) ? '' :
+  ['auth/operation-not-supported-in-this-environment', 'auth/web-storage-unsupported'].includes(e?.code) ? 'browser' :
+  e?.code === 'auth/popup-blocked' ? 'Браузер не дал открыть окно Google. Нажмите ещё раз.' :
+  e?.code === 'auth/credential-already-in-use' ? 'Этот Google уже привязан к другому магазину. Выберите другой.' :
+  noAnswer(e) ? 'Нет связи с сервером. Проверьте интернет.' :
+  tooOften(e) ? 'Слишком много попыток. Подождите пару минут.' :
+  'Google сейчас не отвечает. Войдите с паролем или попробуйте позже.';
 export const addGoogle = (user: User) => linkWithPopup(user, provider(), browserPopupRedirectResolver);
-// "I already have a shop" after Google made an empty account: give the empty one up, sign in as before, add Google there
+// "I already have a shop" after Google made an empty account: give the empty one up, sign in as before, add Google there.
+// The password is tried first: a wrong one must leave everything as it was.
 export async function joinGoogle(auth: Auth, empty: User, credential: NonNullable<ReturnType<typeof GoogleAuthProvider.credentialFromResult>>, who: string, password: string) {
-  await empty.delete();
-  return linkWithCredential(await enter(auth, who, password), credential);
+  const user = await enter(auth, who, password);
+  try {
+    await empty.delete(); // Firebase signs out after it, so once more below
+    return { user: (await linkWithCredential(await enter(auth, who, password), credential)).user, linked: true };
+  } catch (e) {
+    console.error('Google not linked', e);
+    return { user: auth.currentUser ?? await enter(auth, who, password), linked: false };
+  }
 }
+// The address this person can be reached at: their own one, or the one Google gave
+export const mailOf = (user: User) => realEmail(user) ?? user.providerData.find((p) => p.providerId === 'google.com')?.email ?? null;
+export const hasPassword = (user: User) => user.providerData.some((p) => p.providerId === 'password');
 
 // ---- own account
 export const confirm = async (user: User, password: string) => {

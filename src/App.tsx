@@ -19,10 +19,23 @@ import { Shops, type ShopRow } from './ui/Shops';
 import { Logins, NewLogin, PasswordSheet, Staff } from './ui/Users';
 import { Help } from './ui/Help';
 import { EmptyClients, EmptySlab, EmptyWide, LoadingPhone, LoadingWide, More, Side, TabBar, Trouble, type Tab } from './ui/Shell';
+import { later } from './ui/later';
 import { longDate, NB, ROLE_SHORT, som, time } from './ui/words';
 import { collection, doc, deleteDoc, onSnapshot, query, where, getDoc, getDocs } from 'firebase/firestore';
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type OAuthCredential, type User } from 'firebase/auth';
 import { db, auth, handleFirestoreError, OperationType, changeContract, createContract, SaveError, loginToEmail, authPassword } from './firebase';
+import { ApiError, enter, enterWithGoogle, googleTrouble, inApp, joinGoogle, noAnswer, realEmail, stepOf, tooOften } from './account';
+import { lastWays, useWays } from './ways';
+
+// Come later than the first screen: few people need them on a given day
+const Join = later(() => import('./ui/Join').then((m) => m.Join));
+const Forgot = later(() => import('./ui/Forgot').then((m) => m.Forgot));
+const InApp = later(() => import('./ui/Forgot').then((m) => m.InApp));
+
+// The page behind a letter from Firebase leads here
+const came = new URLSearchParams(location.search);
+const cameNote = came.has('mail') ? 'Почта подтверждена. Войдите с ней и своим паролем.' : came.has('pass') ? 'Пароль изменён. Войдите с новым.' : null;
+if (cameNote) history.replaceState(null, '', location.pathname);
 
 // The old version kept users signed in with the password saved in the browser: take it once so the update
 // does not log anyone out (many never typed it again), then wipe every old copy of passwords and contracts.
@@ -35,11 +48,12 @@ if (!oldSession.login || !oldSession.password) oldSession = null;
 ['installments-users-v1', 'installments-saved-password', 'clients-database-v2', 'isLoggedIn', 'installments-current-user']
   .forEach((k) => localStorage.removeItem(k));
 
-const loginErrorText = (e: any) =>
-  e?.code === 'auth/network-request-failed' ? 'Нет связи с сервером. Проверьте интернет.' :
-  e?.code === 'auth/too-many-requests' ? 'Слишком много попыток. Подождите пару минут.' :
+const loginErrorText = (e: any, ways?: unknown) =>
+  noAnswer(e) ? 'Нет связи с сервером. Проверьте интернет.' :
+  tooOften(e) ? 'Слишком много попыток. Подождите пару минут.' :
+  e instanceof ApiError ? e.message :
   e?.code === 'auth/operation-not-allowed' ? 'Вход по паролю не включён в Firebase (Authentication → Sign-in method → Email/Password).' :
-  'Неверный логин или пароль. Забыли пароль? Новый вход даст тот, кто выдал вам логин.';
+  ways ? 'Неверный логин или пароль. Попробуйте снова.' : 'Неверный логин или пароль. Забыли пароль? Новый вход даст тот, кто выдал вам логин.';
 
 const getClientCreatedAt = (client: ClientInstallment): Date => {
   if (client.createdAt) {
@@ -77,6 +91,12 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginNote, setLoginNote] = useState(cameNote);
+  // Somebody on the way to a shop of their own: filling the form, or already signed in but without a shop
+  const [join, setJoin] = useState<{ user: User | null; step: 'signup' | 'mail' | 'new' } | null>(null);
+  const [google, setGoogle] = useState<OAuthCredential | null>(null); // came through Google just now
+  const [aside, setAside] = useState<'forgot' | 'app' | null>(null); // a window over the sign-in
+  const switching = useRef(false); // from an empty Google account to the old shop: the steps in between are not shown
 
   const wide = useWide();
   const [activeTab, setActiveTab] = useState<Tab>('home');
@@ -120,12 +140,16 @@ export default function App() {
     return () => { removeEventListener('online', see); removeEventListener('offline', see); };
   }, []);
   const off = serverLost || !online;
+  const ways = useWays(online);
+  // Brought beforehand, so that "Создать магазин" opens at once even on a slow line
+  useEffect(() => { if (ways?.launched && !currentUser) import('./ui/Join').catch(() => {}); }, [ways?.launched, !currentUser]);
   const [dataLoadError, setDataLoadError] = useState(false);
   const [dataRetry, setDataRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (switching.current) return;
       if (!user) {
         const old = oldSession?.signedIn ? oldSession : null;
         oldSession = null;
@@ -138,6 +162,8 @@ export default function App() {
           }
         }
         setCurrentUser(null);
+        setJoin((j) => j && { user: null, step: 'signup' });
+        setGoogle(null);
         setProfileLoadError(false);
         setAuthReady(true);
         return;
@@ -147,12 +173,21 @@ export default function App() {
       setProfileLoadError(false);
       try {
         // A deleted login has no profile, and the rules answer with a refusal instead of "no such record"
-        const snap = await getDoc(doc(db, 'users', user.uid)).catch((e) => { if (e?.code === 'permission-denied') return null; throw e; });
+        const read = () => getDoc(doc(db, 'users', user.uid)).catch((e) => { if (e?.code === 'permission-denied') return null; throw e; });
+        let snap = await read();
+        if (!snap?.exists() && realEmail(user)) {
+          // The letter may have been opened on another device: this one's pass does not know it yet
+          await user.reload();
+          await user.getIdToken(true);
+          snap = await read();
+        }
         if (!active) return;
         if (snap?.exists()) {
           const profile = snap.data() as UserAccount;
           if (profile.tenantId) {
             setCurrentUser(profile);
+            setJoin(null);
+            setLoginNote(null);
             setAuthReady(true);
             return;
           }
@@ -160,10 +195,12 @@ export default function App() {
 
         // A confirmed missing/disabled profile is different from a temporary read failure.
         setCurrentUser(null);
+        const step = stepOf(user, false);
+        if (step === 'mail' || step === 'new') return setJoin({ user, step });
         setLoginError('Доступ для этого логина отключён. Обратитесь к администратору.');
         await signOut(auth);
       } catch (e) {
-        if (!active) return;
+        if (!active || auth.currentUser !== user) return; // signed out meanwhile: the listener is called for that
         console.error('Profile read failed; keeping the Firebase session:', e);
         setProfileLoadError(true);
       } finally {
@@ -332,9 +369,8 @@ export default function App() {
   const [newError, setNewError] = useState<string | null>(null);
 
   const signInWithLogin = async (rawLogin: string, pass: string) => {
-    const email = loginToEmail(rawLogin);
     try {
-      await signInWithEmailAndPassword(auth, email, authPassword(pass));
+      await enter(auth, rawLogin, pass, lastWays());
     } catch (err) {
       let legacy: UserAccount | undefined;
       try {
@@ -347,7 +383,7 @@ export default function App() {
       }
       if (!legacy) throw err;
       await migrateLegacyAccount(legacy, pass);
-      await signInWithEmailAndPassword(auth, email, authPassword(pass));
+      await signInWithEmailAndPassword(auth, loginToEmail(rawLogin), authPassword(pass));
     }
     localStorage.setItem('installments-saved-login', rawLogin.trim());
   };
@@ -367,18 +403,77 @@ export default function App() {
     }
 
     setIsLoading(true);
+    setLoginNote(null);
     try {
       await signInWithLogin(login, password);
       setPassword('');
     } catch (err) {
-      setLoginError(loginErrorText(err));
+      setLoginError(loginErrorText(err, ways?.launched));
     } finally {
       setIsLoading(false);
     }
   };
 
+  // The answer is what went wrong, for the screen where it was pressed
+  const handleGoogle = async (): Promise<string | null> => {
+    if (inApp()) { setAside('app'); return null; }
+    try {
+      setGoogle((await enterWithGoogle(auth)).credential); // the listener takes it from here
+      return null;
+    } catch (e) {
+      const trouble = googleTrouble(e);
+      console.error('Google sign-in failed', e);
+      if (trouble !== 'browser') return trouble || null;
+      setAside('app');
+      return null;
+    }
+  };
+  const handleGoogleLogin = async () => {
+    setLoginError(null);
+    setLoginNote(null);
+    setIsLoading(true);
+    setLoginError(await handleGoogle());
+    setIsLoading(false);
+  };
+  const leaveJoin = async (who?: string, note?: string) => {
+    setJoin(null);
+    setGoogle(null);
+    if (who !== undefined) setLogin(who);
+    setLoginError(null);
+    setLoginNote(note ?? null);
+    if (auth.currentUser) await signOut(auth);
+  };
+  // Google was pressed by somebody whose shop already has a login: they become one
+  const handleOldShop = async (who: string, pass: string): Promise<string | null> => {
+    switching.current = true;
+    try {
+      const { linked } = await joinGoogle(auth, join!.user!, google!, who, pass);
+      localStorage.setItem('installments-saved-login', who.trim());
+      if (!linked) tell('Вы вошли, но Google не привязался', 'Чтобы привязать его, выйдите, нажмите «Войти через Google», а потом «Уже есть магазин? Войти».');
+      return null;
+    } catch (e) {
+      if (auth.currentUser) return loginErrorText(e, ways);
+      leaveJoin(who); // the empty account is gone, and the connection with it
+      setLoginError(loginErrorText(e));
+      return null;
+    } finally {
+      switching.current = false;
+      if (auth.currentUser && auth.currentUser !== join!.user) setProfileRetry((n) => n + 1);
+    }
+  };
+  const handleOpenedShop = () => {
+    localStorage.setItem('installments-saved-login', join!.user!.email ?? '');
+    setProfileRetry((n) => n + 1);
+  };
+  const handleOpened = async () => {
+    const snap = await getDoc(doc(db, 'users', auth.currentUser!.uid)).catch(() => null);
+    if (snap?.exists()) setProfileRetry((n) => n + 1);
+    return !!snap?.exists();
+  };
+
   const handleLogout = async () => {
     if (!await mayLeave()) return;
+    setJoin(null);
     await signOut(auth);
     setClientStatusTab('all');
     setSearchTerm('');
@@ -1011,12 +1106,19 @@ export default function App() {
   );
 
   const screen = () => {
+    if (join && !profileLoadError) {
+      return (
+        <Join wide={wide} ways={ways} user={join.user} step={join.step} google={google} onGoogle={handleGoogle} onOldShop={handleOldShop} onLogin={leaveJoin} onOpened={handleOpened}
+          onAgain={(who, pass) => enter(auth, who, pass)} onForgot={(who) => { leaveJoin(who); setAside('forgot'); }} onDemo={handleDemoSignIn} onDone={handleOpenedShop} />
+      );
+    }
     if (!authReady) return <div className="flex-1" />;
     if (profileLoadError) {
       return <Trouble title="Не удалось загрузить профиль" text="Вход сохранён. Проверьте соединение и повторите загрузку, пароль вводить заново не нужно." onRetry={() => { setAuthReady(false); setProfileRetry((n) => n + 1); }} onExit={() => { setProfileLoadError(false); handleLogout(); }} />;
     }
     if (!currentUser || !nav || !people) {
-      return helpOut ? <Help wide={wide} out onBack={() => setHelpOut(false)} /> : <Login wide={wide} login={login} password={password} shown={showPassword} busy={isLoading} error={loginError}
+      return helpOut ? <Help wide={wide} out onBack={() => setHelpOut(false)} /> : <Login wide={wide} login={login} password={password} shown={showPassword} busy={isLoading} error={loginError} note={loginNote} ways={ways}
+        onGoogle={handleGoogleLogin} onForgot={() => setAside('forgot')} onCreate={() => setJoin({ user: null, step: 'signup' })}
         onLogin={setLogin} onPassword={setPassword} onShow={() => setShowPassword(!showPassword)} onSubmit={handleLoginSubmit} onDemo={handleDemoSignIn} onHelp={() => setHelpOut(true)} />;
     }
     if (dataLoadError) {
@@ -1086,6 +1188,8 @@ export default function App() {
         {editingNow && <EditSheet c={editingNow} today={today} saving={saving} error={editError} onSave={handleEdit} onClose={() => setEditing(null)} />}
         {adding && currentUser && <NewLogin users={users} shops={draftShops} tenant={isAdmin ? selectedTenantFilter : currentUser.tenantId!} onClose={() => setAdding(false)} />}
         {changingPassword && currentUser && <PasswordSheet who={currentUser.login} onDone={() => { setChangingPassword(false); setToast('Пароль изменён'); }} onClose={() => setChangingPassword(false)} />}
+        {aside === 'forgot' && <Forgot login={login} onLogin={setLogin} onClose={() => setAside(null)} />}
+        {aside === 'app' && <InApp make={!!join} onSaid={setToast} onClose={() => setAside(null)} />}
         {question && <Ask q={question} />}
         <div role="status">{toast && <p className="mc toast">{toast}</p>}</div>
       </div>

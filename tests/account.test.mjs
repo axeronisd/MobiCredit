@@ -30,7 +30,7 @@ const letter = async (email, kind) => {
   const { oobCodes } = await (await realFetch(`${AUTH}/emulator/v1/projects/demo-mobicredit/oobCodes`)).json();
   return oobCodes.filter((c) => (c.email === email || c.newEmail === email) && c.requestType === kind).at(-1);
 };
-const open = async (l, extra = '') => assert.match((await realFetch(l.oobLink + extra, { redirect: 'manual' })).headers.get('location') ?? '', /^https:\/\/shop\.test\/\?mail=ok/);
+const open = async (l, extra = '') => assert.match((await realFetch(l.oobLink + extra, { redirect: 'manual' })).headers.get('location') ?? '', /^https:\/\/shop\.test\/\?(mail|pass)=ok/);
 const profile = (uid, login, role = 'manager') => db.doc(`users/${uid}`).set({ id: uid, login, role, tenantId: uid, createdAt: '01.01.2026' });
 
 await check('email: sign up, letter, shop, in again, forgotten password', async () => {
@@ -57,6 +57,9 @@ await check('old logins: nothing changes for them, the server is not needed', as
   for (const name of names) assert.equal(me.stepOf(await me.enter(device(), ` ${name} `, '1234'), true), 'shop');
   assert.equal(calls, 0);
   for (const name of names) await assert.rejects(me.enter(device(), name, '9999'), (e) => /credential|password/.test(e.code)); // the usual "wrong login or password", not "404"
+  calls = 0;
+  await assert.rejects(me.enter(device(), names[0], '9999', Promise.resolve(null)), (e) => /credential|password/.test(e.code));
+  assert.equal(calls, 0); // the page knows that there is no server: not even asked
   serverOn = true;
   assert.equal(me.stepOf(await me.enter(device(), names[0], '1234'), false), 'closed'); // switched off by the shop
 });
@@ -95,6 +98,7 @@ await check('google: a new person, the same email, "I already have a shop"', asy
   assert.equal((await web.signInWithCredential(device(), google(`g1-${run}`, mail('g1')))).user.uid, fresh.uid);
   const login = `had${run}`, had = (await web.createUserWithEmailAndPassword(device(), me.loginToEmail(login), me.authPassword('1234'))).user; await profile(had.uid, login);
   const b = device(), empty = (await web.signInWithCredential(b, google(`g2-${run}`, mail('g2')))).user;
+  await assert.rejects(me.joinGoogle(b, empty, google(`g2-${run}`, mail('g2')), login, 'wrong')); await empty.reload(); // a wrong password leaves everything as it was
   assert.equal((await me.joinGoogle(b, empty, google(`g2-${run}`, mail('g2')), login, '1234')).user.uid, had.uid);
   assert.equal((await web.signInWithCredential(device(), google(`g2-${run}`, mail('g2')))).user.uid, had.uid);
   assert.equal((await me.enter(device(), login, '1234')).uid, had.uid); // the login still works

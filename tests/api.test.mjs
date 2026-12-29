@@ -8,7 +8,7 @@ const pem = (k, type) => k.export({ type, format: 'pem' });
 Object.assign(process.env, {
   FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080', FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099',
   FIREBASE_SERVICE_ACCOUNT: '{"project_id":"demo-mobicredit"}',
-  FINIK_API_KEY: 'f-key', FINIK_ACCOUNT_ID: 'our-account', FINIK_PRIVATE_KEY: pem(shopKeys.privateKey, 'pkcs8').replace(/\n/g, '\\n'),
+  SUPPORT_WHATSAPP: '+996 555 000 111', FINIK_API_KEY: 'f-key', FINIK_ACCOUNT_ID: 'our-account', FINIK_PRIVATE_KEY: pem(shopKeys.privateKey, 'pkcs8').replace(/\n/g, '\\n'),
 });
 
 const SITE = 'https://shop.test';
@@ -67,13 +67,17 @@ const FORM = { name: '  Мой   магазин ', owner: 'Азамат', phone:
 // ---- registration
 await check('closed until the admin opens it in the base', async () => {
   const p = await newcomer('early');
-  assert.equal((await (await ask('GET', '/api/ways')).json()).open, false);
+  const before = await (await ask('GET', '/api/ways')).json(); assert.deepEqual([before.launched, before.open], [false, false]);
   assert.deepEqual(await post('/api/shop', FORM, await p.token()), { status: 503, error: 'Регистрация пока закрыта.' });
   await db.doc('settings/signup').set({ open: true, trialDays: 3, graceDays: 3 });
   const ways = async () => (await ask('GET', '/api/ways')).json(), now = Date.now;
   assert.equal((await ways()).open, false); // the base is read once a minute, not for every visitor
   Date.now = () => now() + 61_000;
-  try { assert.deepEqual(await ways(), { open: true, trialDays: 3, pay: true, price: { month: 990, year: 9900 } }); } finally { Date.now = now; }
+  try {
+    const { now: clock, ...rest } = await ways();
+    assert.deepEqual(rest, { launched: true, open: true, trialDays: 3, pay: true, support: '996555000111', price: { month: 990, year: 9900 }, days: { month: 31, year: 366 } });
+    assert.ok(Math.abs(clock - Date.now()) < 5000);
+  } finally { Date.now = now; }
 });
 await check('a term ends at midnight in Bishkek', () => {
   const at = (s) => new Date(dayEnd(Date.parse(s))).toISOString();

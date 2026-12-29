@@ -1,0 +1,5 @@
+/* Вход: Google, «Забыли пароль?» и новый магазин. Видны, только когда сервер их разрешил. */
+.gb{font-size:17px} .enter .btn.gb{margin-top:10px}
+.lbl{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:2px} .enter .lbl label{margin:0} .lbl .lnk{padding:0;margin:-8px 0}
+.first1{margin-top:8px} .first1 button{min-height:60px} .enter .first1+.quiet{margin-top:0}
+.enter .note+.btn{margin-top:0}

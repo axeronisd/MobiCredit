@@ -96,3 +96,8 @@ export const signOut = async (a: Auth) => enter(a, null);
 export const EmailAuthProvider = { credential: () => ({}) };
 export const reauthenticateWithCredential = reach;
 export const updatePassword = async () => {};
+// Letters and Google: the preview has no server, so the site does not offer them (src/ways.ts)
+const none = async (): Promise<never> => { throw fail('auth/operation-not-allowed'); };
+export const linkWithCredential = none, linkWithPopup = none, sendEmailVerification = none, sendPasswordResetEmail = none, signInWithCustomToken = none, signInWithPopup = none, verifyBeforeUpdateEmail = none;
+export const browserPopupRedirectResolver = {};
+export class GoogleAuthProvider { static credentialFromResult() { return null; } setCustomParameters() {} }
