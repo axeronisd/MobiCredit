@@ -1,7 +1,7 @@
 // What the screens show, counted from contracts. Only reads: money is changed in contract.ts and firebase.ts.
 import type { ClientInstallment, PaymentLogEntry } from './types';
 import { contractStatus, contractTotal, paidSum, parseDot } from './report.ts';
-import { dueWithin } from './contract.ts';
+import { dueWithin, phoneFound } from './contract.ts';
 
 const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const sameDay = (a: Date, b: Date) => start(a).getTime() === start(b).getTime();
@@ -126,7 +126,7 @@ export function matches(c: ClientInstallment, term: string) {
   const text = `${c.firstName} ${c.lastName} ${c.firstName} ${c.phoneModel} ${c.imei} ${c.inn} ${c.phone || ''}`.toLowerCase();
   const q = term.trim().toLowerCase();
   // Words may come in any order («Иванов iPhone»); a phone may be typed without the spaces it is stored with
-  return text.includes(q) || (/\p{L}/u.test(q) && q.split(/\s+/).every((w) => text.includes(w))) || (/^[\d\s+()-]{3,}$/.test(q) && text.replace(/[^\d,]/g, '').includes(q.replace(/\D/g, '')));
+  return text.includes(q) || (/\p{L}/u.test(q) && q.split(/\s+/).every((w) => text.includes(w))) || (/^[\d\s+()-]{3,}$/.test(q) && text.replace(/[^\d,]/g, '').includes(q.replace(/\D/g, ''))) || phoneFound(c.phone, q);
 }
 
 // Paid before the history began (10.12.2026): the sum is known, the date and the cashier are not.

@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ClientInstallment, PaymentLogEntry } from '../types';
 import { contractStatus, contractTotal } from '../report';
-import { lastUndoable, reminderText, waNumber } from '../contract';
+import { lastUndoable, phonesOf, reminderText, waNumber } from '../contract';
 import { draw, tower } from '../stack';
 import { daysBetween, foldRows, layersOf, owedNow, paidBeforeLog, paidCount, type Layer, type LayerState } from '../plan';
 import { Ic, Note, Notes, OkDot, StackView } from './parts';
 import { count, dateY, daysWord, farYear, NB, pays, shortDate, som, time } from './words';
 
 export const fullName = (c: ClientInstallment) => `${c.lastName} ${c.firstName}`;
-export const phonesOf = (c: ClientInstallment) => (c.phone ?? '').split(',').map((p) => p.trim()).filter(Boolean);
+const telLink = (phone: string) => `tel:${waNumber(phone) ? `+${waNumber(phone)}` : phone.replace(/[^\d+]/g, '')}`;
 export const waLink = (phone: string, text?: string | null) => `https://wa.me/${waNumber(phone)}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
 
 const lateWord = (n: number) => (n > 99 ? `${Math.floor(n / 30)}${NB}мес.` : daysWord(n));
@@ -112,12 +112,12 @@ function Details({ c, today, markup, shop }: { c: ClientInstallment; today: Date
   const remind = reminderText(c, today);
   return (
     <dl className="data">
-      {phonesOf(c).map((p, i) => (
+      {phonesOf(c.phone).map((p, i) => (
         <div key={i} className="tel">
           <dt>Телефон</dt>
           <dd>{p}
             <span>
-              <a className="icb" href={`tel:${p.replace(/[^\d+]/g, '')}`} aria-label={`Позвонить ${p}`}><Ic n="call" s={22} /></a>
+              <a className="icb" href={telLink(p)} aria-label={`Позвонить ${p}`}><Ic n="call" s={22} /></a>
               {waNumber(p) && <a className="icb" id={`btn_remind_${i}`} href={waLink(p, i ? remind : undefined)} target="_blank" rel="noopener noreferrer" aria-label={i ? `Напомнить в WhatsApp ${p}` : `Открыть WhatsApp ${p}`}><Ic n="chat" s={22} /></a>}
             </span>
           </dd>
@@ -135,10 +135,11 @@ function Details({ c, today, markup, shop }: { c: ClientInstallment; today: Date
 }
 
 function Actions({ c, today, onPrint }: { c: ClientInstallment; today: Date; onPrint: () => void }) {
-  const phone = phonesOf(c).find((p) => waNumber(p)), text = reminderText(c, today);
+  // An old record may hold only a number WhatsApp cannot open: it can still be dialled
+  const all = phonesOf(c.phone), phone = all.find((p) => waNumber(p)), text = reminderText(c, today), call = phone ?? all[0];
   return (
     <div className="acts">
-      {phone && <a href={`tel:${phone.replace(/[^\d+]/g, '')}`}><Ic n="call" s={22} /><span>Позвонить</span></a>}
+      {call && <a href={telLink(call)}><Ic n="call" s={22} /><span>Позвонить</span></a>}
       {phone && text && <a href={waLink(phone, text)} target="_blank" rel="noopener noreferrer" id="btn_remind"><Ic n="chat" s={22} /><span>Напомнить</span></a>}
       <button type="button" onClick={onPrint} id="btn_print_schedule"><Ic n="print" s={22} /><span>Печать</span></button>
     </div>

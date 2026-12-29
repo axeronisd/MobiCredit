@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { makeSchedule } from '../contract';
+import { makeSchedule, typedPhone } from '../contract';
 import { parseDot } from '../report';
 import { draw } from '../stack';
-import { checkDraft, contractOf, extraOf, num, recount, setDate, setKind, setSum, totalOf, type Draft, type DraftErrors } from '../draft';
+import { checkDraft, contractOf, extraOf, num, recount, setDate, setKind, setSum, totalOf, wrongPhone, type Draft, type DraftErrors } from '../draft';
 import { Plan } from './Contract';
 import { cleanSum } from './PaySheet';
 import { Page, WidePage } from './Shell';
@@ -45,7 +45,7 @@ export function NewContract({ draft: d, shops, wide, off, saving, error, today, 
   onDraft: (d: Draft) => void; onSubmit: () => void; onClose: () => void;
 }) {
   const [errors, setErrors] = useState<DraftErrors>({}), [tries, setTries] = useState(0), [open, setOpen] = useState(false);
-  const total = totalOf(d), price = num(d.price), left = Object.keys(errors).length;
+  const total = totalOf(d), price = num(d.price), left = Object.keys(errors).length, badTel = Math.max(0, wrongPhone(d));
   const put = (part: Partial<Draft>, ...fixed: (keyof DraftErrors)[]) => {
     onDraft({ ...d, ...part });
     clear(fixed);
@@ -61,7 +61,7 @@ export function NewContract({ draft: d, shops, wide, off, saving, error, today, 
     setTries(tries + 1);
     if (!first) return onSubmit();
     if (first[0] === 'rows') setOpen(true);
-    const field = document.getElementById(first[1]);
+    const field = document.getElementById(first[0] === 'phones' ? `new_phone_${badTel}` : first[1]);
     field?.focus({ preventScroll: true });
     field?.closest('.f')?.scrollIntoView({ block: 'center' });
   };
@@ -132,9 +132,13 @@ export function NewContract({ draft: d, shops, wide, off, saving, error, today, 
       <Field id="new_phone_0" label="Телефоны" error={errors.phones}>
         {(aria) => d.phones.map((t, i) => (
           <div className="telin" key={i}>
-            <input {...(i === 0 ? aria : { id: `new_phone_${i}` })} type="tel" autoComplete="off" value={t} aria-label={`Телефон ${i + 1}`} placeholder={i ? 'Родственник или поручитель' : '0555 123 456'}
-              onChange={(e) => put({ phones: d.phones.map((p, k) => (k === i ? e.target.value : p)) }, 'phones')} />
-            {d.phones.length > 1 && <button type="button" className="icb" aria-label={`Убрать телефон ${i + 1}`} onClick={() => { put({ phones: d.phones.filter((_, k) => k !== i) }); document.getElementById('new_phone_0')?.focus(); }}><Ic n="close" s={20} /></button>}
+            {/* The code stands still; a number of another country starts with + and hides it */}
+            <span className={t.startsWith('+') ? 'tp far' : 'tp'}>
+              <i aria-hidden="true">+996</i>
+              <input {...(i === badTel && aria)} id={`new_phone_${i}`} type="tel" autoComplete="off" value={t} aria-label={`Телефон ${i + 1}${t.startsWith('+') ? '' : ', после +996'}`} placeholder={i ? 'Второй номер' : '555 123 456'}
+                onChange={(e) => put({ phones: d.phones.map((p, k) => (k === i ? typedPhone(e.target.value) : p)) }, 'phones')} />
+            </span>
+            {d.phones.length > 1 && <button type="button" className="icb" aria-label={`Убрать телефон ${i + 1}`} onClick={() => { put({ phones: d.phones.filter((_, k) => k !== i) }, 'phones'); document.getElementById('new_phone_0')?.focus(); }}><Ic n="close" s={20} /></button>}
           </div>
         ))}
       </Field>
