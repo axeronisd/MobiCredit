@@ -13,7 +13,6 @@ const base: Record<string, Map<string, Rec>> = {
   tenants: new Map(), billing: new Map(), // the shops of the preview are free forever
 };
 const logins = new Map(demo.users.map((u) => [u.login, u.id]));
-logins.set('qwerty', 'shop-1'); // the «Посмотреть демо» button signs in with this login
 
 let online = true;
 Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });

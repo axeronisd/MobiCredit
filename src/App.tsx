@@ -528,21 +528,8 @@ export default function App() {
     setAccepted(null);
   };
 
-  // Perform quick login for the qwerty/qwerty demo account
-  const handleDemoSignIn = async () => {
-    setLoginError(null);
-    setIsLoading(true);
-    setLogin('qwerty');
-    setPassword('qwerty');
-    try {
-      await signInWithLogin('qwerty', 'qwerty');
-      setPassword('');
-    } catch (err) {
-      setLoginError(loginErrorText(err));
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  // The demo is a separate build on invented data (demo/, vite.demo.config.ts): it knows neither the base nor this sign-in
+  const openDemo = () => location.assign('/demo/');
 
   // Delete user account: the login stops working (rules require a profile); the shop's contracts stay
   const handleDeleteUserAccount = async (u: UserAccount) => {
@@ -1166,7 +1153,7 @@ export default function App() {
     if (join && !profileLoadError) {
       return (
         <Join wide={wide} ways={ways} user={join.user} step={join.step} google={google} onGoogle={handleGoogle} onOldShop={handleOldShop} onLogin={leaveJoin} onOpened={handleOpened}
-          onAgain={(who, pass) => enter(auth, who, pass)} onForgot={(who) => { leaveJoin(who); setAside('forgot'); }} onDemo={handleDemoSignIn} onDone={handleOpenedShop} />
+          onAgain={(who, pass) => enter(auth, who, pass)} onForgot={(who) => { leaveJoin(who); setAside('forgot'); }} onDemo={openDemo} onDone={handleOpenedShop} />
       );
     }
     if (!authReady) return <div className="flex-1" />;
@@ -1176,7 +1163,7 @@ export default function App() {
     if (!currentUser || !nav || !people) {
       return helpOut ? <Help wide={wide} out onBack={() => setHelpOut(false)} /> : <Login wide={wide} login={login} password={password} shown={showPassword} busy={isLoading} error={loginError} note={loginNote} ways={ways}
         onGoogle={handleGoogleLogin} onForgot={() => setAside('forgot')} onCreate={() => setJoin({ user: null, step: 'signup' })}
-        onLogin={setLogin} onPassword={setPassword} onShow={() => setShowPassword(!showPassword)} onSubmit={handleLoginSubmit} onDemo={handleDemoSignIn} onHelp={() => setHelpOut(true)} />;
+        onLogin={setLogin} onPassword={setPassword} onShow={() => setShowPassword(!showPassword)} onSubmit={handleLoginSubmit} onDemo={openDemo} onHelp={() => setHelpOut(true)} />;
     }
     if (dataLoadError) {
       return <Trouble title="Не удалось загрузить данные" text="Проверьте соединение и повторите загрузку. Пока данные не получены, суммы и количество не показываются как нули." onRetry={() => { setUsersLoaded(false); setClientsLoaded(false); setDataRetry((n) => n + 1); }} onExit={handleLogout} />;

@@ -9,6 +9,9 @@ import { Ic, Mark, StackView, type IconName } from '../src/ui/parts.tsx';
 import './demo.css';
 import '../src/ui/look.css';
 
+// «Посмотреть демо» of the site leads to this build in dist/demo; `npm run demo` alone is the same page without a site around
+const SITE = import.meta.env.MODE === 'site';
+
 const WHO: [string, IconName, string, string][] = [
   ['primer-mobile', 'home', 'Магазин', '40 договоров, можно всё'],
   ['kassir1', 'take', 'Кассир', 'принимает платежи, наценку не видит'],
@@ -20,7 +23,10 @@ const WHO: [string, IconName, string, string][] = [
 // Phone numbers are invented and may belong to somebody, so nothing here calls, writes, prints or downloads
 let say = (_: string) => {};
 const OFF: [string, string][] = [['a[href^="tel:"]', 'Позвонит с телефона. В пробе звонки выключены: номера выдуманы.'], ['a[href*="wa.me"]', 'Откроет WhatsApp с готовым текстом. В пробе выключено: номера выдуманы.']];
+let chooser = () => {};
 document.addEventListener('click', (e) => {
+  if ((e.target as Element).closest?.('#btn_demo_signin')) { e.preventDefault(); e.stopPropagation(); return chooser(); }
+  if (SITE && (e.target as Element).closest?.('#btn_add_client_trigger')) say('Это демо: договор исчезнет, когда вы закроете страницу.');
   const off = OFF.find(([sel]) => (e.target as Element).closest?.(sel));
   if (off) { e.preventDefault(); e.stopPropagation(); say(off[1]); }
 }, true);
@@ -33,7 +39,7 @@ const PIC = draw({ W: 150, steps: 12, ratio: 1.95, gap: 26, lift: 12, screen: tr
 function Start() {
   const [out, setOut] = useState(true), [form, setForm] = useState(false), [cut, setCut] = useState(false), [busy, setBusy] = useState(false), [note, setNote] = useState('');
   useEffect(() => onAuthStateChanged(auth as never, (u) => { setOut(!u); setBusy(false); if (u) setForm(false); }), []);
-  useEffect(() => { say = setNote; }, []);
+  useEffect(() => { say = setNote; chooser = () => setForm(false); if (SITE) say('Это демо: люди и суммы выдуманы, ничего не сохраняется.'); }, []);
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(''), 5000); return () => clearTimeout(t); }, [note]);
   const go = async (login: string) => {
     setOnline(true);
@@ -45,13 +51,13 @@ function Start() {
     <>
       {out && !form && (
         <main className="mc start">
-          <section className="blue"><p className="brand"><Mark s={30} /><b>MobileCredit</b></p><h1>Новый вид, проба</h1><p>Люди и суммы выдуманы, живая база не подключена. Нажимайте что угодно: обновите страницу, и всё вернётся.</p><StackView d={PIC} /></section>
+          <section className="blue"><p className="brand"><Mark s={30} /><b>MobileCredit</b></p><h1>Демо</h1><p>Люди и суммы выдуманы, ничего не сохраняется. Нажимайте что угодно: обновите страницу, и всё вернётся.</p><StackView d={PIC} /></section>
           <div>
             <h2>Кем войти?</h2>
             <ul>{WHO.map(([l, i, t, s]) => <li key={l}><button type="button" id={`as_${l}`} disabled={busy} onClick={() => go(l)}><Ic n={i} /><span><b>{t}</b><small>{s}</small></span><Ic n="next" s={20} /></button></li>)}</ul>
             <label className="cut"><input type="checkbox" checked={cut} onChange={(e) => setCut(e.target.checked)} />Показать, как всё выглядит без интернета</label>
-            <button type="button" className="lnk" onClick={() => setForm(true)}>Посмотреть экран входа</button>
-            <p className="mut">Сюда возвращает кнопка «Выйти». В новом виде всё, кроме отчётов: они ещё в старом.</p>
+            {SITE ? <a className="lnk" id="link_real_signin" href="/">Закрыть демо и вернуться ко входу</a> : <button type="button" className="lnk" onClick={() => setForm(true)}>Посмотреть экран входа</button>}
+            <p className="mut">Сюда возвращает кнопка «Выйти».</p>
           </div>
         </main>
       )}
@@ -60,4 +66,6 @@ function Start() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /><Start /></StrictMode>);
+const show = () => createRoot(document.getElementById('root')!).render(<StrictMode><App /><Start /></StrictMode>);
+// From the site the shop opens at once, as it always did; the choice of people is behind «Выйти»
+if (SITE) signInWithEmailAndPassword(auth as never, loginToEmail(WHO[0][0])).then(show); else show();
