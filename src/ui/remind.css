@@ -19,7 +19,7 @@
 .opts span span{display:block;min-height:0;padding:0;background:none!important;box-shadow:none!important} .opts span small{display:block;font-size:14px;color:var(--mut);font-weight:400}
 .own{margin-top:14px} .form [role=alert] .note{margin-bottom:0}
 
-p.line{font-size:15px;text-align:center} .stick .line{color:var(--mut);margin:-2px 0 8px} .pay .line{color:var(--pale);margin-bottom:8px}
+p.line{font-size:15px;text-align:center} .stick .line{color:var(--mut);margin:-2px 0 8px} .pay .line{color:var(--pale);margin-bottom:8px} .fin .line{margin-top:10px;font-size:16px;text-align:inherit}
 
 /* чек */
 .pickt li{display:flex;padding:4px 0} .pickt li+li{border-top:1px solid var(--line)} .pickt b{flex:1;font-size:17px;font-weight:600} .pickt a{display:flex;align-items:center;gap:8px;flex:1;min-height:56px;padding:0 4px;border-radius:12px} .pickt .ic{color:var(--blue)} @media (hover:hover){.pickt a:hover{background:var(--ice)}}

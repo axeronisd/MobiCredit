@@ -101,7 +101,7 @@ function Body({ p, slab }: { p: ClientProps; slab?: boolean }) {
       {part('Договоры', <>
         <ul id="client_contracts">{list.map((x) => <Deal key={x.id} c={x} today={today} id="client_deal" amount={x.totalRemaining} slab={slab} onOpen={() => p.onOpen(x)} />)}</ul>
         {!personKey(c) && <p className="mut sm nin">ИНН в этом договоре {c.inn?.trim() ? 'вписан не полностью' : 'не вписан'}. Договоры одного человека мы собираем только по ИНН, поэтому здесь показан один.</p>}
-      </>, list.length > 1 ? 'осталось, сом' : '')}
+      </>, list.length > 1 && list.some((x) => x.totalRemaining) ? 'осталось, сом' : '')}
       {part('Как платит', <Habit list={list} today={today} />)}
       <dl className="kv"><div><dt>ИНН</dt><dd>{c.inn?.trim() || 'не вписан'}</dd></div></dl>
     </>

@@ -59,10 +59,11 @@ export function Marks({ list }: { list: ClientInstallment[] }) {
       {(last || late) && <li><Ic n="bell" s={22} /><span>{last
         ? <><b>Напомнили {ago(last.reminded!, today)}</b><small>{notes.get(last.c.id)!.remindedBy}, {shortDate(last.reminded!)}, {time(last.reminded!)}</small></>
         : <b>Ещё не напоминали</b>}</span></li>}
+      {/* One and the same button by its key: the focus comes back to it after the promise is written */}
       {word
         ? <li><Ic n="cal" s={22} /><span><b>Обещание {onDay(word.promise!, today)}</b><small>заплатить {som(owedNow(word.c, today))}{NB}сом{list.length > 1 && `, ${word.c.phoneModel}`}</small></span>
-          {canMark(x, word.c) && <button type="button" className="lnk" id="btn_promise" onClick={() => x.onPromise(word.c)}>Изменить</button>}</li>
-        : ask && <li><Ic n="cal" s={22} /><button type="button" className="lnk" id="btn_promise" onClick={() => x.onPromise(hot[0])}>Записать обещание</button></li>}
+          {canMark(x, word.c) && <button key="b" type="button" className="lnk" id="btn_promise" onClick={() => x.onPromise(word.c)}>Изменить</button>}</li>
+        : ask && <li><Ic n="cal" s={22} /><button key="b" type="button" className="lnk" id="btn_promise" onClick={() => x.onPromise(hot[0])}>Записать обещание</button></li>}
     </ul>
   );
 }

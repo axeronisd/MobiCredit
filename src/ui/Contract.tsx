@@ -229,22 +229,22 @@ export function Accepted({ c, entry, earlier, today, slab, onBack, onUndo }: {
     <>
       <div className="fin now" id="payment_accepted">
         <span className="flash" /><StackView d={d} /><OkDot lg />
-        <h1 tabIndex={-1} ref={title}>Принято {som(entry.amount)}{NB}сом</h1>
+        <h1 tabIndex={-1} ref={title}>{earlier ? 'Уже записано' : 'Принято'} {som(entry.amount)}{NB}сом</h1>
         <p className="pale">{fullName(c)}, {c.phoneModel}</p>
-        {earlier && <Note>Этот платёж уже был записан с прошлого нажатия. Второй раз он не списан.</Note>}
+        {earlier && <p className="line">Платёж был записан с{NB}прошлого нажатия, второй раз не{NB}списан.</p>}
         <dl>
-          <div><dt>Осталось</dt><dd>{c.totalRemaining ? `${som(c.totalRemaining)} сом` : 'Рассрочка полностью закрыта'}</dd></div>
+          <div><dt>{c.totalRemaining ? 'Осталось' : 'Договор'}</dt><dd>{c.totalRemaining ? `${som(c.totalRemaining)} сом` : 'закрыт'}</dd></div>
           {c.totalRemaining > 0 && (s.overdueSum > 0
             ? <div><dt>Останется просрочки</dt><dd>{som(s.overdueSum)} сом</dd></div>
             : entry.amount < asked
               ? <div><dt>Доплатить за этот месяц</dt><dd>{som(asked - entry.amount)} сом</dd></div>
-              : s.next && <div><dt>Следующий платёж</dt><dd>{som(s.next.amount)} сом, {dateY(rows.find((x) => x.state !== 'paid')!.date, today)}</dd></div>)}
+              : s.next && <div><dt>Следующий платёж</dt><dd>{dateY(rows.find((x) => x.state !== 'paid')!.date, today)}</dd></div>)}
         </dl>
       </div>
       <div className="after">
         <button type="button" className="btn xl white" id="btn_done_back" onClick={onBack}>{slab ? 'К договору' : 'К списку'}</button>
         <ReceiptButton c={c} entry={entry} big />
-        {onUndo && <button type="button" className="lnk" id="btn_undo_payment" onClick={onUndo}><Ic n="undo" s={20} />Отменить платёж</button>}
+        {onUndo && <button type="button" className="lnk" id="btn_undo_payment" onClick={onUndo}>Отменить платёж</button>}
       </div>
     </>
   );
