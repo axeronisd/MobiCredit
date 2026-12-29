@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ClientInstallment } from '../types';
 import { draw, type Drawn, type StackLayer } from '../stack';
 import { layersOf } from '../plan';
@@ -32,6 +32,12 @@ const I = {
   eye: '<path d="M2.500 12C4.500 7.800 7.900 5.500 12 5.500s7.500 2.300 9.500 6.500c-2 4.200-5.400 6.500-9.500 6.500S4.500 16.200 2.500 12Z"/><circle cx="12" cy="12" r="3"/>',
   eyeoff: '<path d="M4 4l16 16M9.700 5.700a9.800 9.800 0 0 1 2.300-.2c4.100 0 7.500 2.300 9.500 6.500a12 12 0 0 1-2.600 3.600M6.500 7.400A12.500 12.500 0 0 0 2.500 12c2 4.200 5.400 6.500 9.500 6.500 1.700 0 3.300-.4 4.700-1.200M10 10a3 3 0 0 0 4 4.200"/>',
   edit: '<path d="M4 20h4.500L20 8.500 15.500 4 4 15.500ZM13 6.500l4.500 4.500"/>',
+  key: '<circle cx="8" cy="15.500" r="4.500"/><path d="m11.200 12.300 8.300-8.300M16 7.500l3 3"/>',
+  shop: '<path d="M4.500 10.500V20h15v-9.500M3 8.500 5 4h14l2 4.500a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM10 20v-5h4v5"/>',
+  sort: '<path d="M4 7h16M7 12h10M10 17h4"/>',
+  file: '<path d="M12 4v11M7.500 11 12 15.500 16.500 11M4 17.500V20h16v-2.500"/>',
+  cal: '<rect x="4" y="5.500" width="16" height="15" rx="2"/><path d="M4 10.500h16M8.500 3.500v4M15.500 3.500v4"/>',
+  copy: '<rect x="8.500" y="8.500" width="12" height="12" rx="2"/><path d="M15.500 5.500v-2h-12v12h2"/>',
   trash: '<path d="M4 6.500h16M9 6.500V4h6v2.500M6 6.500 7 20.500h10l1-14M10 10.500v6M14 10.500v6"/>',
 };
 export type IconName = keyof typeof I;
@@ -88,6 +94,11 @@ export function Mini({ c, today, size = 1, pay, settled }: { c: ClientInstallmen
   return <StackView d={d} small />;
 }
 
+// The same small stack for a sum of many contracts: ten layers, each one is a tenth of the money
+export const Mini10 = ({ paid, late, size }: { paid: number; late: number; size: number }) => (
+  <StackView small d={draw({ W: 17 * size, r: 0.24, ratio: 1.75, k: 0.46, gap: 0.7, pad: 1, small: true, layers: Array.from({ length: 10 }, (_, i) => ({ state: i < paid ? 'paid' : i < paid + late ? 'late' : 'wait', h: 1.7 * size })) })} />
+);
+
 const wideQuery = () => matchMedia('(min-width: 1000px)');
 export function useWide() {
   const [wide, setWide] = useState(() => wideQuery().matches);
@@ -107,7 +118,11 @@ export function Sheet({ label, onClose, locked, className = '', children }: {
   const ref = useRef<HTMLDialogElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
-  useEffect(() => { ref.current?.showModal(); }, []);
+  useEffect(() => {
+    ref.current?.showModal();
+    // The browser itself would put the focus on the first button, the cross
+    ref.current?.querySelector<HTMLElement>('[data-first]')?.focus();
+  }, []);
   return (
     <dialog
       ref={ref}
@@ -121,18 +136,76 @@ export function Sheet({ label, onClose, locked, className = '', children }: {
   );
 }
 
-export interface Question { title: string; text?: string; yes: string; no?: string; danger?: boolean; done: (ok: boolean) => void }
-export const Ask = ({ q }: { q: Question }) => (
-  <Sheet label={q.title} onClose={() => q.done(false)} className="ask">
-    <h2>{q.title}</h2>
-    {q.text && <p>{q.text}</p>}
-    <div className="after">
-      <button type="button" className={`btn xl ${q.danger ? 'bad' : ''}`} id="btn_ask_yes" onClick={() => q.done(true)}>{q.yes}</button>
-      {q.no && <button type="button" className="btn xl soft" id="btn_ask_no" onClick={() => q.done(false)}>{q.no}</button>}
-    </div>
-  </Sheet>
+export const SheetHead = ({ title, sub, art, onClose, locked }: { title: string; sub?: React.ReactNode; art?: React.ReactNode; onClose: () => void; locked?: boolean }) => (
+  <header>
+    <div><h2>{title}</h2>{sub && <p className="mut">{sub}</p>}</div>{art}
+    <button type="button" className="icb" onClick={onClose} disabled={locked} aria-label="Закрыть"><Ic n="close" /></button>
+  </header>
 );
+
+// A message with one button stands in the middle; a choice comes from the edge, the safe answer first and with the focus
+export interface Question { title: string; text?: React.ReactNode; art?: React.ReactNode; yes: string; no?: string; danger?: boolean; done: (ok: boolean) => void }
+export const Ask = ({ q }: { q: Question }) => {
+  const text = typeof q.text === 'string' ? <p>{q.text}</p> : q.text;
+  return q.no ? (
+    <Sheet label={q.title} onClose={() => q.done(false)} className="ask">
+      <SheetHead title={q.title} art={q.art} onClose={() => q.done(false)} />
+      {text}
+      <div className="pair">
+        <button type="button" className="btn xl" id="btn_ask_no" data-first onClick={() => q.done(false)}>{q.no}</button>
+        <button type="button" className={`btn xl ${q.danger ? 'danger' : 'quiet2'}`} id="btn_ask_yes" onClick={() => q.done(true)}>{q.yes}</button>
+      </div>
+    </Sheet>
+  ) : (
+    <Sheet label={q.title} onClose={() => q.done(false)} className="ask tell">
+      <h2>{q.title}</h2>
+      {text}
+      <div className="pair"><button type="button" className="btn xl" id="btn_ask_yes" onClick={() => q.done(true)}>{q.yes}</button></div>
+    </Sheet>
+  );
+};
 
 export const Note = ({ icon = 'warn', children, id }: { icon?: IconName; children: React.ReactNode; id?: string }) => (
   <p className="note" id={id}><Ic n={icon} /><span>{children}</span></p>
+);
+
+// What is true for every screen: no connection, whose shop the admin looks at. Stands first in each main.
+export const NotesCtx = createContext<React.ReactNode>(null);
+export const Notes = () => <>{useContext(NotesCtx)}</>;
+
+interface Aria { id: string; 'aria-invalid'?: true; 'aria-describedby'?: string }
+type FieldProps = Omit<React.ComponentProps<'input'>, 'children'> & {
+  id: string; label: string; hint?: React.ReactNode; error?: string;
+  secret?: boolean; // password: hidden, with an eye
+  children?: (a: Aria) => React.ReactNode; // something else instead of an input
+};
+export function Field({ id, label, hint, error, secret, children, ...input }: FieldProps) {
+  const [seen, setSeen] = useState(false);
+  const aria: Aria = { id, ...(error && { 'aria-invalid': true as const }), ...((error || hint) && { 'aria-describedby': `${id}_note` }) };
+  return (
+    <div className="f">
+      <label htmlFor={id}>{label}</label>
+      {children ? children(aria) : secret ? (
+        <div className="eye">
+          <input {...input} {...aria} type={seen ? 'text' : 'password'} autoCapitalize="none" spellCheck={false} />
+          <button type="button" aria-pressed={seen} aria-label="Показать пароль" onClick={() => setSeen(!seen)}><Ic n={seen ? 'eyeoff' : 'eye'} /></button>
+        </div>
+      ) : <input autoComplete="off" {...input} {...aria} />}
+      {error ? <p className="er" id={`${id}_note`}><Ic n="warn" s={18} /><span>{error}</span></p> : hint && <p className="hint" id={`${id}_note`}>{hint}</p>}
+    </div>
+  );
+}
+
+// One of several: drawn as tiles, works as ordinary radio buttons
+export function Options<T extends string>({ name, label, map, value, onChange }: { name: string; label: string; map: Record<T, string>; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="opts" role="radiogroup" aria-label={label}>
+      {(Object.entries(map) as [T, string][]).map(([k, t]) => <label key={k}><input type="radio" name={name} id={`${name}_${k}`} value={k} checked={k === value} onChange={() => onChange(k)} /><span>{t}</span></label>)}
+    </div>
+  );
+}
+
+// Small phone made of empty layers: nothing here yet
+export const Bare = ({ layers = 4, W = 26, gap = 5, h = 4 }: { layers?: number; W?: number; gap?: number; h?: number }) => (
+  <StackView small d={draw({ W, r: 0.24, ratio: 1.75, k: 0.46, gap, pad: 1, small: true, layers: Array.from({ length: layers }, () => ({ state: 'wait', h })) })} />
 );
