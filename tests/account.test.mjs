@@ -72,12 +72,12 @@ await check('old login adds an email: before the letter as before; after it both
   for (const who of [login, login.toLowerCase(), mail('owner')]) assert.equal((await me.enter(device(), who, '1234')).uid, user.uid);
   await assert.rejects(me.enter(device(), login, '4321'));
   // a new password: on the site, then from the letter
-  const now = await me.enter(device(), mail('owner'), '1234'); await me.confirm(now, '1234'); await me.changePassword(now, '5678');
-  for (const who of [login, mail('owner')]) assert.equal((await me.enter(device(), who, '5678')).uid, user.uid);
+  const now = await me.enter(device(), mail('owner'), '1234'); await me.confirm(now, '1234'); await assert.rejects(me.changePassword(now, '5678'), { code: 'auth/weak-password' }); await me.changePassword(now, 'слово-5678');
+  for (const who of [login, mail('owner')]) assert.equal((await me.enter(device(), who, 'слово-5678')).uid, user.uid);
   await me.sendReset(a, mail('owner')); await open(await letter(mail('owner'), 'PASSWORD_RESET'), '&newPassword=letter-9');
   for (const who of [login, mail('owner')]) assert.equal((await me.enter(device(), who, 'letter-9')).uid, user.uid);
-  const later = await me.enter(device(), login, 'letter-9'); await me.confirm(later, 'letter-9'); await me.changePassword(later, '1111');
-  assert.equal((await me.enter(device(), login, '1111')).uid, user.uid);
+  const later = await me.enter(device(), login, 'letter-9'); await me.confirm(later, 'letter-9'); await me.changePassword(later, 'last-1111');
+  assert.equal((await me.enter(device(), login, 'last-1111')).uid, user.uid);
 });
 
 await check('an address of somebody else cannot be added', async () => {
@@ -101,6 +101,13 @@ await check('google: a new person, the same email, "I already have a shop"', asy
   await assert.rejects(web.linkWithCredential(had, google(`g1-${run}`, mail('g1')))); // somebody else's Google
 });
 
+await check('passwords: 8 with letters and digits by email, 4 as before for logins given out by a shop', async () => {
+  for (const bad of ['', 'secret1', 'secretsecret', '12345678']) await assert.rejects(me.signUp(device(), mail('weak'), bad), { code: 'auth/weak-password' });
+  assert.deepEqual([me.goodPassword('пароль-77', true), me.goodPassword('1234', false), me.goodPassword('123', false)], [true, true, false]);
+  const a = device(), user = (await web.createUserWithEmailAndPassword(a, me.loginToEmail(`short${run}`), me.authPassword('1234'))).user;
+  await me.changePassword(user, '4321');
+  assert.equal((await me.enter(device(), `short${run}`, '4321')).uid, user.uid);
+});
 await check('browsers inside other apps', () => {
   const cases = { Instagram: 'Mozilla/5.0 (iPhone) AppleWebKit Instagram 330.0', Facebook: 'Mozilla/5.0 [FBAN/FBIOS;FBAV/450.0]', TikTok: 'Mozilla/5.0 (Linux; wv) trill_340103' };
   for (const [name, ua] of Object.entries(cases)) assert.equal(me.inApp(ua, {}), name);

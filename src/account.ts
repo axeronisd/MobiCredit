@@ -70,8 +70,14 @@ export type Step = 'shop' | 'mail' | 'new' | 'closed';
 export const stepOf = (user: Pick<User, 'email' | 'emailVerified'>, hasProfile: boolean): Step =>
   hasProfile ? 'shop' : !realEmail(user) ? 'closed' : user.emailVerified ? 'new' : 'mail';
 
+// Logins given out by a shop keep the old rule of 4 characters, nobody is locked out; whoever comes by email needs 8 with letters and digits
+export const passwordGaps = (password: string, byEmail: boolean) => ({ short: password.length < (byEmail ? 8 : 4), plain: byEmail && !(/\p{L}/u.test(password) && /\d/.test(password)) });
+export const goodPassword = (password: string, byEmail: boolean) => { const g = passwordGaps(password, byEmail); return !g.short && !g.plain; };
+const demand = (password: string, byEmail: boolean) => { if (!goodPassword(password, byEmail)) throw Object.assign(new Error('Weak password'), { code: 'auth/weak-password' }); };
+
 const home = () => ({ url: `${location.origin}/?mail=ok` }); // where the page behind the letter offers to go next
 export async function signUp(auth: Auth, email: string, password: string) {
+  demand(password, true);
   const { user } = await createUserWithEmailAndPassword(auth, email.trim(), password);
   return user; // the letter is sent by the "check your mail" screen, so a failed letter can simply be sent again
 }
@@ -104,7 +110,10 @@ export const confirm = async (user: User, password: string) => {
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email!, password));
   }
 };
-export const changePassword = (user: User, password: string) => updatePassword(user, authPassword(password));
+export const changePassword = async (user: User, password: string) => {
+  demand(password, !!realEmail(user));
+  await updatePassword(user, authPassword(password));
+};
 // The address changes only when the link in the letter is opened; until then everything is as before.
 export async function addEmail(user: User, password: string, email: string) {
   await confirm(user, password);
