@@ -105,6 +105,10 @@ export const Mini10 = ({ paid, late, size }: { paid: number; late: number; size:
   <StackView small d={draw({ W: 17 * size, r: 0.24, ratio: 1.75, k: 0.46, gap: 0.7, pad: 1, small: true, layers: Array.from({ length: 10 }, (_, i) => ({ state: i < paid ? 'paid' : i < paid + late ? 'late' : 'wait', h: 1.7 * size })) })} />
 );
 
+const touch = () => matchMedia('(pointer: coarse)').matches;
+// Before the screen changes under an open keyboard: Safari would leave the new one scrolled past its end
+export const closeKeyboard = () => { if (touch()) (document.activeElement as HTMLElement | null)?.blur(); };
+
 const wideQuery = () => matchMedia('(min-width: 1000px)');
 export function useWide() {
   const [wide, setWide] = useState(() => wideQuery().matches);
@@ -129,13 +133,17 @@ export function Sheet({ label, onClose, locked, className = '', children }: {
     const win = ref.current!;
     win.showModal();
     // The browser itself would put the focus on the first button, the cross
-    win.querySelector<HTMLElement>('[data-first]')?.focus();
+    const first = win.querySelector<HTMLElement>('[data-first]');
+    // A field on a phone waits for a touch: Safari opens the keyboard over a window that is still coming up and does not lift it
+    if (first?.matches('input,textarea') && touch()) win.focus();
+    else first?.focus();
     return () => win.close();
   }, []);
   return (
     <dialog
       ref={ref}
       className={`mc sheet ${className}`}
+      tabIndex={-1}
       aria-label={label}
       onCancel={(e) => { e.preventDefault(); if (!locked) close.current(); }}
       onClick={(e) => { if (e.target === e.currentTarget && !locked) close.current(); }}
@@ -179,15 +187,30 @@ export const Note = ({ icon = 'warn', children, id }: { icon?: IconName; childre
 );
 
 // What is true for every screen: no connection, whose shop the admin looks at. Stands first in each main.
-// Sign-in and registration on a phone start with blue at the very top, and so does the strip with the clock: .foot in look.css, theme-color for phones before iOS 26
+// Sign-in and registration on a phone start with blue at the very top, and so does the strip with the clock: .brow in look.css, theme-color for phones before iOS 26.
+// Only while the cover is there: with the keyboard open it goes away, and white fields go under the clock
 export function BlueTop() {
+  const [blue, setBlue] = useState(true);
+  useEffect(() => {
+    const eye = window.visualViewport; // the keyboard moves this one and not always the page
+    const look = () => setBlue((document.querySelector('.cover')?.getBoundingClientRect().bottom ?? 0) - (eye?.offsetTop ?? 0) > 40);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    window.addEventListener('scroll', look, { passive: true });
+    eye?.addEventListener('scroll', look);
+    eye?.addEventListener('resize', look);
+    return () => {
+      window.removeEventListener('scroll', look);
+      eye?.removeEventListener('scroll', look);
+      eye?.removeEventListener('resize', look);
+    };
+  }, []);
   useEffect(() => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name=theme-color]');
     if (!meta) return;
-    meta.content = '#0a46dc';
+    meta.content = blue ? '#0a46dc' : '#ffffff';
     return () => { meta.content = '#ffffff'; };
-  }, []);
-  return <i className="foot" aria-hidden="true" />;
+  }, [blue]);
+  return blue ? <i className="brow" aria-hidden="true" /> : null;
 }
 export const NotesCtx = createContext<React.ReactNode>(null);
 export const Notes = () => <>{useContext(NotesCtx)}</>;

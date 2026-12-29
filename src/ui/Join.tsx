@@ -9,7 +9,7 @@ import { draw } from '../stack';
 import { day, plusDays, today } from '../term';
 import { serverNow, type Ways } from '../ways';
 import { GoogleLogo } from './Login';
-import { BlueTop, Field, Ic, Mark, Note, OkDot, StackView } from './parts';
+import { BlueTop, closeKeyboard, Field, Ic, Mark, Note, OkDot, StackView } from './parts';
 import { daysWord, NB, som, time } from './words';
 import './join.css';
 
@@ -55,8 +55,8 @@ function Frame({ p, step, set, su, onBack, onSubmit, children }: { p: JoinProps;
         {wide ? ways && <p className="say">{free && <>{free},<br />потом </>}{price(ways)}</p>
           : su && <div className="say"><h1>Новый магазин</h1>{ways && <p>{free && `${free}, потом `}{price(ways)}</p>}</div>}
       </section>
-      <form className="enter" noValidate onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}</form>
-      {!wide && <BlueTop />}
+      <form className="enter" noValidate onSubmit={(e) => { e.preventDefault(); closeKeyboard(); onSubmit(); }}>{children}</form>
+      {!wide && <BlueTop key={step} />}
     </main>
   );
 }

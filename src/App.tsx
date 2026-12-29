@@ -176,7 +176,7 @@ export default function App() {
     return () => { removeEventListener('online', see); removeEventListener('offline', see); };
   }, []);
   const off = serverLost || !online;
-  const ways = useWays(online), newer = useFreshPage();
+  const [ways, asking] = useWays(online), newer = useFreshPage();
   // Brought beforehand, so that "Создать магазин" opens at once even on a slow line
   useEffect(() => { if (ways?.launched && !currentUser) import('./ui/Join').catch(() => {}); }, [ways?.launched, !currentUser]);
   const [dataLoadError, setDataLoadError] = useState(false);
@@ -997,7 +997,7 @@ export default function App() {
         onRetry={late ? goBack : () => { setMoveTrouble(null); setAuthReady(false); setProfileRetry((n) => n + 1); }} onExit={byPassword} />;
     }
     if (!currentUser || !nav || !people) {
-      return helpOut ? <Help wide={wide} out mail={ways?.launched} onBack={() => { setHelpOut(false); setActiveTab('home'); }} /> : <Login wide={wide} login={login} password={password} shown={showPassword} busy={isLoading} error={loginError} note={loginNote} ways={ways}
+      return helpOut ? <Help wide={wide} out mail={ways?.launched} onBack={() => { setHelpOut(false); setActiveTab('home'); }} /> : <Login wide={wide} login={login} password={password} shown={showPassword} busy={isLoading} error={loginError} note={loginNote} ways={ways} asking={asking}
         onGoogle={handleGoogleLogin} onForgot={() => setAside('forgot')} onCreate={() => setJoin({ user: null, step: 'signup' })}
         onLogin={setLogin} onPassword={setPassword} onShow={() => setShowPassword(!showPassword)} onSubmit={handleLoginSubmit} onDemo={openDemo} onHelp={() => setHelpOut(true)} />;
     }

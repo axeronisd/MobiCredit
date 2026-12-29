@@ -1,9 +1,9 @@
 import React, { useMemo } from 'react';
 import { draw } from '../stack';
 import { addMonths } from '../contract';
-import { BlueTop, Ic, Mark, Note, StackView } from './parts';
+import { BlueTop, closeKeyboard, Ic, Mark, Note, StackView } from './parts';
 import { daysWord, longDate, NB, waLink } from './words';
-import type { Ways } from '../ways';
+import { AWAITED, type Ways } from '../ways';
 import './login.css';
 
 // Google's own sign: its colours and shape may not be changed
@@ -25,6 +25,7 @@ export interface LoginProps {
   error: string | null;
   note: string | null; // good news: the email is confirmed, the password is changed
   ways: Ways | null; // null: only a login and a password, as before
+  asking: boolean; // the server has not answered yet, this browser is here for the first time
   onGoogle: () => void;
   onForgot: () => void;
   onCreate: () => void;
@@ -36,7 +37,8 @@ export interface LoginProps {
   onHelp: () => void;
 }
 
-export function Login({ wide, login, password, shown, busy, error, note, ways, onGoogle, onForgot, onCreate, onLogin, onPassword, onShow, onSubmit, onDemo, onHelp }: LoginProps) {
+export function Login({ wide, login, password, shown, busy, error, note, ways: known, asking, onGoogle, onForgot, onCreate, onLogin, onPassword, onShow, onSubmit, onDemo, onHelp }: LoginProps) {
+  const ways = asking ? AWAITED : known;
   const big = useMemo(() => draw({
     W: 150, steps: 12, ratio: 1.95, gap: wide ? 32 : 26, lift: 12, screen: true,
     layers: Array.from({ length: 6 }, (_, i) => ({ state: i < 3 ? 'paid' : i === 3 ? 'due' : 'wait', h: 11 })),
@@ -59,7 +61,7 @@ export function Login({ wide, login, password, shown, busy, error, note, ways, o
         ) : <StackView d={big} />}
         <p className="say">Рассрочка на{NB}телефоны:<br />кто платит{wide ? ' ' : <br />}и{NB}сколько{NB}осталось</p>
       </section>
-      <form className="enter" onSubmit={onSubmit}>
+      <form className={`enter ${asking ? 'asking' : ''}`} onSubmit={(e) => { closeKeyboard(); onSubmit(e); }}>
         <h1 className={wide ? '' : 'sr'}>Вход</h1>
         {note && !error && <p className="note" role="status" id="login_note"><Ic n="check" /><span>{note}</span></p>}
         <label htmlFor="field_username">{ways?.launched ? 'Почта или логин' : 'Логин'}</label>

@@ -35,18 +35,21 @@ export async function askWays(): Promise<Ways | null> {
 }
 
 let last: Promise<Ways | null> | undefined;
+// What the sign-in screen keeps room for while the very first answer is on its way
+export const AWAITED: Ways = { launched: true, open: true, trialDays: 1, pay: false, price: { month: 0, year: 0 }, days: { month: 0, year: 0 }, support: '0', now: 0 };
+
 // One silence, for example while the connection was coming back, is not an answer for the whole visit
 export const lastWays = async () => await last ?? (last = askWays());
 
 export function useWays(online: boolean) {
-  const [ways, setWays] = useState(kept);
+  const [ways, setWays] = useState(kept), [asking, setAsking] = useState(online && !ways);
   useEffect(() => {
     if (!online) return;
     let live = true;
     const first = !last;
     // A later silence is a lost connection, not a switched-off server: what is on the screen stays
-    (last = askWays()).then((w) => { if (live) setWays((was) => w ?? (first ? null : was)); });
+    (last = askWays()).then((w) => { if (live) { setWays((was) => w ?? (first ? null : was)); setAsking(false); } });
     return () => { live = false; };
   }, [online]);
-  return ways;
+  return [ways, asking && online] as const;
 }

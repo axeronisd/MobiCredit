@@ -1,6 +1,6 @@
 /* Регистрация, письмо, «Забыли пароль?». Приходит отдельным куском, когда это открыли. */
-.auth{min-height:100dvh;display:flex;flex-direction:column}
-.auth .cover{--light:50% 84% at 114% 44%;padding:10px 24px 0 14px;flex-basis:290px} .auth .cover .brand{font-size:20px;gap:6px} .auth.su .cover{flex-basis:196px;--light:58% 96% at 100% 40%}
+.auth{min-height:100vh;min-height:100svh;display:flex;flex-direction:column}
+.auth .cover{--light:50% 84% at 114% 44%;padding:10px 24px 0 14px;flex-basis:240px} .auth .cover .brand{font-size:20px;gap:6px} .auth.su .cover{flex-basis:196px;--light:58% 96% at 100% 40%}
 .auth .lay{top:50px;bottom:34px;margin-block:auto;right:-74px;height:min(calc(100% - 100px),330px)} .auth .lay li{font-size:17px} .auth .lay li i{font-size:15px;margin-right:8px}
 .auth.su .lay{top:14px;margin:0;right:-104px;height:min(calc(100% - 74px),290px)} .auth.su .lay ol{display:none}
 .auth .say{right:24px;bottom:44px;line-height:1.2} .auth .say h1{font-size:30px;font-weight:700;letter-spacing:-.035em;line-height:1.15} .auth .say p{font-size:16px;font-weight:400;letter-spacing:0;color:var(--pale);margin-top:4px;max-width:200px}

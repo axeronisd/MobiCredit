@@ -125,7 +125,7 @@
 .stick{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(14px + env(safe-area-inset-bottom));background:#fff;box-shadow:0 -1px 0 var(--line)} .stick .btn{max-width:608px;margin:0 auto}
 
 /* ---- окно платежа ---- */
-.sheet{border:0;color:inherit;background:#fff;position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:640px;max-height:94dvh;overflow:auto;border-radius:var(--r1) var(--r1) 0 0;padding:20px 20px calc(18px + env(safe-area-inset-bottom));animation:up .18s ease-out}
+.sheet{border:0;outline:0;color:inherit;background:#fff;position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:640px;max-height:94dvh;overflow:auto;border-radius:var(--r1) var(--r1) 0 0;padding:20px 20px calc(18px + env(safe-area-inset-bottom));animation:up .18s ease-out}
 .sheet::backdrop{background:rgba(8,18,60,.55)}
 .sheet.tall{height:92dvh} .sheet .scr{margin-top:18px}
 .sheet header{display:flex;align-items:center;gap:8px;margin:-4px -8px 16px 0} .sheet header>div{flex:1;min-width:0} .sheet header h2{font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.2} .sheet .grp header{align-items:baseline;margin:0;gap:8px}
@@ -167,12 +167,13 @@
 .got1{display:flex;align-items:center;gap:12px;min-height:64px;padding:8px 4px} .got1 .ok{margin-right:8px}
 
 /* ---- вход ---- */
-.login{min-height:100dvh;display:flex;flex-direction:column}
-.cover{flex:1 0 330px;padding:22px 24px 0;margin-bottom:-28px;--light:82% 74% at 92% 30%} .cover .brand{display:flex;align-items:center;gap:10px;font-size:26px;letter-spacing:-.03em}
+/* The whole screen fits without scrolling, and its height does not follow the bars of the browser: svh, not dvh */
+.login{min-height:100vh;min-height:100svh;display:flex;flex-direction:column}
+.cover{flex:1 0 192px;padding:22px 24px 0;margin-bottom:-28px;--light:82% 74% at 92% 30%} .cover .brand{display:flex;align-items:center;gap:10px;font-size:26px;letter-spacing:-.03em}
 .cover .brand b{font-weight:700}
-.cover .stk{position:absolute;right:-44px;top:10px;z-index:-1;width:auto;height:calc(100% - 166px)}
+.cover .stk{position:absolute;right:-44px;top:10px;z-index:-1;width:auto;height:max(calc(100% - 166px),108px)}
 .enter{position:relative;background:#fff;border-radius:var(--r1) var(--r1) 0 0;padding:22px 24px 8px;display:grid;width:100%}
-.say{position:absolute;left:24px;bottom:46px;font-size:min(7.2vw,34px);font-weight:700;line-height:1.16;letter-spacing:-.03em}
+.say{position:absolute;left:24px;bottom:46px;font-size:clamp(22px,10svh - 48px,min(7.2vw,34px));font-weight:700;line-height:1.16;letter-spacing:-.03em}
 .enter label{margin-bottom:6px} .enter input{margin-bottom:12px} .enter .btn{margin-top:4px}
 .enter>.lnk{justify-self:center;margin-top:2px} .quiet{display:flex;justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:4px;margin-top:2px} .quiet .lnk{color:var(--ink);padding:0}
 
@@ -277,13 +278,13 @@
 
 /* ================= для настоящего сервиса ================= */
 .app{min-height:100dvh;background:#fff;color:var(--ink)}
-/* Sign-in and registration on a phone. The strip with the clock takes the colour of the page, so there the page is blue and the cover starts with the same even blue.
-   Nothing may be fixed at the top for that: after the first touch Safari 26 keeps the colour it saw. .foot leaves the strip behind Safari's bottom bar white */
-body{background:#fff} .foot{display:none}
+/* Sign-in and registration on a phone: the blue goes on under the clock. Safari 26 paints that strip in the colour of what is fixed at the top edge and is taller than 10px,
+   so .brow (BlueTop in parts.tsx) is there while the cover is. The page itself stays white: its colour is seen below the end of the page and through the keyboard */
+body{background:#fff} .brow{display:none}
 @media (max-width:999px){
   .cover{--fade:linear-gradient(var(--blue) 12px,rgba(10,70,220,0) 120px)}
-  html:has(.cover){overscroll-behavior-y:none} body:has(.cover){background:var(--blue)}
-  @supports (-webkit-touch-callout:none){@media (display-mode:browser){.foot{display:block;position:fixed;z-index:1;left:0;right:0;bottom:0;height:12px;background:#fff;pointer-events:none}}}
+  html:has(.cover){overscroll-behavior-y:none}
+  @supports (-webkit-touch-callout:none){.brow{display:block;position:fixed;z-index:3;top:0;left:0;right:0;height:12px;background:var(--blue);pointer-events:none} .brow::after{content:"";position:absolute;top:100%;left:0;right:0;height:14px;background:linear-gradient(var(--blue),rgba(10,70,220,0))}}
 }
 .busy{position:fixed;inset:0;z-index:60;cursor:wait} .busy p{position:absolute;left:50%;top:18px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:12px 18px;border-radius:14px;background:var(--ink);color:#fff;animation:late .2s .4s both} @keyframes late{from{opacity:0}}
 .tx{margin:4px 4px 16px;max-width:60ch}
