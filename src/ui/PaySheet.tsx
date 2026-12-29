@@ -24,6 +24,7 @@ export function PaySheet({ c, today, amount, saving, error, onAmount, onSubmit, 
     add(s.overdueCount > 1 ? 'Один платёж' : 'По графику', s.overdueCount > 1 ? first : owed);
   }
   add('Весь остаток', c.totalRemaining);
+  const round = [5000, 15000].filter((n) => n < c.totalRemaining && !quick.some((q) => q[1] === n));
 
   // The same rules that will write it: what the schedule becomes after this sum
   const after = !over && v > 0 ? applyPayment(c, v, '', today) : null;
@@ -42,6 +43,9 @@ export function PaySheet({ c, today, amount, saving, error, onAmount, onSubmit, 
         <div className="seg">
           {quick.map(([t, sum]) => <button type="button" key={t} aria-pressed={v === sum} disabled={saving} onClick={() => onAmount(String(sum))}>{t} <b>{som(sum)}</b></button>)}
         </div>
+        {round.length > 0 && <div className="seg low">
+          {round.map((n) => <button type="button" key={n} aria-pressed={v === n} disabled={saving} onClick={() => onAmount(String(n))}><b>{som(n)} сом</b></button>)}
+        </div>}
         <div id="pay_after" aria-live="polite">
           {over ? <Note>Это больше остатка. Остаток {som(c.totalRemaining)} сом.</Note> : after && then && (
             <dl>
