@@ -38,4 +38,7 @@ const old = make('old', ['10.10.2026', '10.01.2027']);
 old.payments[0].status = 'paid';
 assert.deepEqual(habitOf([old], today), { rows: [], unknown: 1 });
 
+// A record written past this page has no schedule inside: the card must open all the same
+assert.deepEqual(habitOf([{ ...old, paymentLog: [{ id: 'x', at: '2026-10-12T00:00:00.000Z', amount: 1, by: 'k', remainingAfter: 1 } as never] }], today), { rows: [], unknown: 1 });
+
 console.log('people: all checks passed');

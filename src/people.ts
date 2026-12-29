@@ -36,7 +36,7 @@ export function habitOf(list: ClientInstallment[], today: Date): Habit {
   for (const c of list) {
     const closed = new Map<string, Date>();
     for (const e of c.paymentLog ?? []) {
-      if (e.cancelledAt) continue;
+      if (e.cancelledAt || !e.before || !e.scheduleAfter) continue; // written past this page
       const after = e.scheduleAfter.split('|');
       e.before.payments.forEach((p, i) => { if (p.status === 'pending' && after[i]?.endsWith(':paid')) closed.set(p.id, new Date(e.at)); });
     }
