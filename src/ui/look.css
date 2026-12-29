@@ -147,7 +147,7 @@
 @keyframes fl{from{opacity:.8}}
 
 /* ---- касса ---- */
-.head{padding:0 20px;height:246px;--light:62% 118% at 108% 30%} .head h1{font-size:20px;font-weight:700;line-height:60px} .head .big{margin:6px 0 6px}
+.head{padding:0 20px 68px;min-height:246px;--light:62% 118% at 108% 30%} .head h1{font-size:20px;font-weight:700;line-height:60px} .head .big{margin:6px 0 6px}
 .cashp main{margin-top:-58px;position:relative}
 .over{background:#fff;border-radius:var(--r1);padding:16px 18px 18px;margin-bottom:16px;box-shadow:0 1px 2px rgba(11,45,140,.08),0 16px 32px -12px rgba(11,45,140,.18)}
 .over header{display:flex;justify-content:space-between;align-items:baseline} .over h2{font-size:17px;font-weight:600} .over header span{color:var(--mut);font-size:15px}
