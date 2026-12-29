@@ -277,7 +277,6 @@
 .app .was,.desk>main:not(.mc){background:#f6f6f9;color:#1c1917} .was{padding-bottom:84px;min-height:100dvh}
 .busy{position:fixed;inset:0;z-index:60;cursor:wait} .busy p{position:absolute;left:50%;top:18px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:12px 18px;border-radius:14px;background:var(--ink);color:#fff;animation:late .2s .4s both} @keyframes late{from{opacity:0}}
 .tx{margin:4px 4px 16px;max-width:60ch}
-.load{padding:16px 16px 40px;width:100%} .load .day{margin-bottom:16px}
 
 /* вход */
 .eye{position:relative} .eye input{padding-right:58px} .eye button{position:absolute;right:4px;top:5px;display:grid;place-items:center;width:46px;height:44px;border-radius:12px;color:var(--mut)}

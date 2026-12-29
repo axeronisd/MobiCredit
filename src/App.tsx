@@ -146,9 +146,10 @@ export default function App() {
       setAuthReady(false);
       setProfileLoadError(false);
       try {
-        const snap = await getDoc(doc(db, 'users', user.uid));
+        // A deleted login has no profile, and the rules answer with a refusal instead of "no such record"
+        const snap = await getDoc(doc(db, 'users', user.uid)).catch((e) => { if (e?.code === 'permission-denied') return null; throw e; });
         if (!active) return;
-        if (snap.exists()) {
+        if (snap?.exists()) {
           const profile = snap.data() as UserAccount;
           if (profile.tenantId) {
             setCurrentUser(profile);
@@ -518,7 +519,7 @@ export default function App() {
       const { saved, earlier } = await createContract(contract, draft.sent);
       showCreated(saved, earlier, contract);
     } catch (error) {
-      setDraft({ ...draft, sent: (error as SaveError).sent });
+      setDraft((d) => d && { ...d, sent: (error as SaveError).sent });
       setNewError((error as Error).message);
     } finally {
       savingNow.current = false;
