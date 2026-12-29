@@ -656,24 +656,24 @@ export default function App() {
     const stamp = today.toISOString().slice(0, 10);
     const shopName = (tenantId?: string) => shopLogin(tenantId) || '';
     if (kind === 'payments') {
-      downloadCsv(`MobiCredit-принятые-платежи-${stamp}.csv`, paymentsReport(tenantFilteredClients, shopName));
+      downloadCsv(`MobileCredit-принятые-платежи-${stamp}.csv`, paymentsReport(tenantFilteredClients, shopName));
       return;
     }
     if (kind === 'schedule') {
-      downloadCsv(`MobiCredit-график-платежей-${stamp}.csv`, scheduleReport(tenantFilteredClients, shopName, today));
+      downloadCsv(`MobileCredit-график-платежей-${stamp}.csv`, scheduleReport(tenantFilteredClients, shopName, today));
       return;
     }
     const list = kind === 'debtors'
       ? tenantFilteredClients.filter((c) => contractStatus(c, today).overdueCount > 0)
       : tenantFilteredClients;
-    downloadCsv(`MobiCredit-${kind === 'debtors' ? 'должники' : 'договоры'}-${stamp}.csv`, contractsReport(list, shopName, today, currentUser?.role !== 'cashier'));
+    downloadCsv(`MobileCredit-${kind === 'debtors' ? 'должники' : 'договоры'}-${stamp}.csv`, contractsReport(list, shopName, today, currentUser?.role !== 'cashier'));
   };
 
   // Looks for contracts whose sums do not add up. All of them, whatever period is chosen; the file stays on this device.
   const checkBalances = () => {
     const all = shopClients;
     const bad = all.filter((c) => balanceProblems(c).length > 0);
-    if (bad.length) downloadCsv(`MobiCredit-проверка-остатков-${new Date().toISOString().slice(0, 10)}.csv`, balanceReport(bad, (id) => shopLogin(id) || ''));
+    if (bad.length) downloadCsv(`MobileCredit-проверка-остатков-${new Date().toISOString().slice(0, 10)}.csv`, balanceReport(bad, (id) => shopLogin(id) || ''));
     if (bad.length) tell(`Не сходится: ${bad.length}`, `Проверено договоров: ${all.length}. Список скачан файлом, сайт ничего не менял.`);
     else tell('Остатки сходятся', `Проверено договоров: ${all.length}. Остатки сходятся с графиком и историей платежей.`);
   };

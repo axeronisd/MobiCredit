@@ -45,7 +45,7 @@ function Start() {
     <>
       {out && !form && (
         <main className="mc start">
-          <section className="blue"><p className="brand"><Mark s={30} /><b>MobiCredit</b></p><h1>Новый вид, проба</h1><p>Люди и суммы выдуманы, живая база не подключена. Нажимайте что угодно: обновите страницу, и всё вернётся.</p><StackView d={PIC} /></section>
+          <section className="blue"><p className="brand"><Mark s={30} /><b>MobileCredit</b></p><h1>Новый вид, проба</h1><p>Люди и суммы выдуманы, живая база не подключена. Нажимайте что угодно: обновите страницу, и всё вернётся.</p><StackView d={PIC} /></section>
           <div>
             <h2>Кем войти?</h2>
             <ul>{WHO.map(([l, i, t, s]) => <li key={l}><button type="button" id={`as_${l}`} disabled={busy} onClick={() => go(l)}><Ic n={i} /><span><b>{t}</b><small>{s}</small></span><Ic n="next" s={20} /></button></li>)}</ul>

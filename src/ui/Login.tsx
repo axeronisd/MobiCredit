@@ -29,7 +29,7 @@ export function Login({ wide, login, password, shown, busy, error, onLogin, onPa
   return (
     <main className={`mc login ${wide ? 'wide' : ''}`} id="login_card">
       <section className="blue cover">
-        <div className="brand"><Mark s={34} /><b>MobiCredit</b></div>
+        <div className="brand"><Mark s={34} /><b>MobileCredit</b></div>
         {wide ? (
           <div className="lay" style={{ aspectRatio: `${Math.round(big.w)}/${Math.round(big.h)}` }}>
             <StackView d={big} />

@@ -1,4 +1,4 @@
-/* MobiCredit: the look approved on 29.12.2026. Phone first, computer from 1000px.
+/* MobileCredit: the look approved on 29.12.2026. Phone first, computer from 1000px.
    Rules by tag work only inside .mc, so that the screens not redrawn yet keep their own look. */
 :root{
   --blue:#0a46dc; --blue2:#083ab8; --blue3:#062e94; --deep:6,26,120; --ice:#eef3ff; --ice2:#dfe9ff; --pale:#dde8ff;

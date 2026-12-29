@@ -34,7 +34,7 @@ export function Side({ tab, role, atShops, who, onTab, onNew, onPassword, onExit
   const at = (k: Tab, icon: IconName, t: string) => <button type="button" id={`tab_${k}`} aria-current={tab === k ? 'page' : undefined} onClick={() => onTab(k)}><Ic n={icon} /><span>{t}</span></button>;
   return (
     <aside className="mc side">
-      <div className="brand"><Mark s={30} /><b>MobiCredit</b></div>
+      <div className="brand"><Mark s={30} /><b>MobileCredit</b></div>
       {onNew && <button type="button" className="btn" id="btn_add_client_trigger" onClick={onNew}><Ic n="plus" s={22} /><span>Новая рассрочка</span></button>}
       <nav aria-label="Разделы">
         {atShops ? at('shops', 'shop', 'Магазины') : at('home', 'home', 'Главная')}

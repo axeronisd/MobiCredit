@@ -1,6 +1,6 @@
 {
-  "name": "MobiCredit: учёт рассрочек",
-  "short_name": "MobiCredit",
+  "name": "MobileCredit: учёт рассрочек",
+  "short_name": "MobileCredit",
   "lang": "ru",
   "start_url": "/",
   "display": "standalone",
