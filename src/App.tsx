@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ClientInstallment, UserAccount } from './types';
 import { contractsReport, scheduleReport, paymentsReport, contractStatus, balanceProblems, balanceReport, downloadCsv } from './report';
-import { applyPayment, undoPayment, editContract, dueWithin, sortClients, SORT_LABEL, SortMode, type ContractTerms } from './contract';
+import { isReadable, applyPayment, undoPayment, editContract, dueWithin, sortClients, SORT_LABEL, SortMode, type ContractTerms } from './contract';
 import { printSchedule } from './print';
 import { homeGroups, matches, owedNow, shopTotals } from './plan';
 import { contractOf, newDraft, sameContract, type Draft } from './draft';
@@ -109,6 +109,7 @@ export default function App() {
 
   // Installments state
   const [clients, setClients] = useState<ClientInstallment[]>([]);
+  const [spoiled, setSpoiled] = useState<string[]>([]);
   const [usersLoaded, setUsersLoaded] = useState(false);
   const [clientsLoaded, setClientsLoaded] = useState(false);
   const [serverLost, setServerLost] = useState(false);
@@ -200,7 +201,12 @@ export default function App() {
     });
 
     const unsubscribeClients = onSnapshot(scoped('clients'), { includeMetadataChanges: true }, (snapshot) => {
-      const clientsList = snapshot.docs.map((d) => d.data() as ClientInstallment);
+      // The id of the document, not the one written inside: a page deletes and pays by it
+      const all = snapshot.docs.map((d) => ({ ...d.data(), id: d.id }) as ClientInstallment);
+      // Hidden only from the admin and never silently; the shop itself always gets every contract of its own
+      const isAdmin = currentUser.role === 'admin';
+      const clientsList = isAdmin ? all.filter(isReadable) : all;
+      setSpoiled(isAdmin ? all.filter((c) => !isReadable(c)).map((c) => c.id) : []);
       clientsList.sort((a, b) => b.id.localeCompare(a.id));
       setClients(clientsList);
       // Once loaded, a lost connection must not take the open card and the typed sum away: only warn about it
@@ -817,6 +823,7 @@ export default function App() {
   const notes = (
     <>
       {isAdmin && !atShops && <p className="strip" id="shop_strip"><Ic n="shop" s={22} /><span>Вы смотрите магазин <b>{here}</b></span><button type="button" className="lnk" id="btn_leave_shop" onClick={() => enterShop('all')}>Выйти к{NB}списку</button></p>}
+      {atShops && spoiled.length > 0 && <p className="note off" id="spoiled_block"><Ic n="warn" /><span><b>Скрыто испорченных договоров: {spoiled.length}</b><br />Номера: {spoiled.join(', ')}</span></p>}
       {off && currentUser && <p className="note off net" role="status"><Ic n="off" /><span><b>Нет связи с сервером</b><br />{tab === 'new' ? 'Договор можно будет создать, когда она вернётся.' : 'На экране последние загруженные данные, новые платежи не запишутся, пока связь не вернётся.'}</span></p>}
     </>
   );

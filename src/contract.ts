@@ -5,6 +5,11 @@ const DAY = 24 * 60 * 60 * 1000;
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const som = (n: number) => `${n.toLocaleString('ru-RU')} сом`;
 
+// Anybody with a shop can write to the base past this page. One spoiled contract must not take the whole page of the admin down.
+const okPayments = (list: unknown) => Array.isArray(list) && list.every((p) => typeof p?.date === 'string');
+export const isReadable = (c: ClientInstallment) => typeof (c.phone ?? '') === 'string' && typeof (c.createdAt ?? '') === 'string' && okPayments(c.payments)
+  && Array.isArray(c.paymentLog ?? []) && (c.paymentLog ?? []).every((e) => typeof e?.at === 'string' && (e.before == null || okPayments(e.before.payments)));
+
 // Same day every month; a short month takes its last day, the next one goes back to the original day.
 export function addMonths(from: Date, n: number, day = from.getDate()) {
   const lastDay = new Date(from.getFullYear(), from.getMonth() + n + 1, 0).getDate();
