@@ -33,7 +33,7 @@ import { lastWays, serverNow, useWays } from './ways';
 const Join = later(() => import('./ui/Join').then((m) => m.Join));
 const Forgot = later(() => import('./ui/Forgot').then((m) => m.Forgot));
 const InApp = later(() => import('./ui/Forgot').then((m) => m.InApp));
-// The admin's screens and the logins are opened seldom; they are fetched while the contracts are loading
+// The admin's screens and the logins are opened seldom; they are fetched right after the contracts
 const users_ = () => import('./ui/Users'), shops_ = () => import('./ui/Shops');
 const Staff = later(() => users_().then((m) => m.Staff)), Logins = later(() => users_().then((m) => m.Logins)), NewLogin = later(() => users_().then((m) => m.NewLogin)), PasswordSheet = later(() => users_().then((m) => m.PasswordSheet));
 const Shops = later(() => shops_().then((m) => m.Shops));
@@ -290,9 +290,10 @@ export default function App() {
   const listScrollPos = useRef(0);
 
   useEffect(() => {
+    if (!clientsLoaded) return; // the contracts come first
     if (currentUser?.role === 'admin') shops_().catch(() => {}); // a failed one is asked for again when it is opened
     if (currentUser && !isStaffRole(currentUser.role)) users_().catch(() => {});
-  }, [currentUser?.role]);
+  }, [currentUser?.role, clientsLoaded]);
 
   // The term of the shop on the screen. A shop without a record is free forever and has no term at all.
   const aboutShop = (id?: string): TermProps | null => {
@@ -1168,7 +1169,7 @@ export default function App() {
     if (dataLoadError) {
       return <Trouble title="Не удалось загрузить данные" text="Проверьте соединение и повторите загрузку. Пока данные не получены, суммы и количество не показываются как нули." onRetry={() => { setUsersLoaded(false); setClientsLoaded(false); setDataRetry((n) => n + 1); }} onExit={handleLogout} />;
     }
-    const loading = !(usersLoaded && clientsLoaded && tenants.ready), blank = !shopClients.length, first = { onNew: nav.onNew, onHelp: home.onHelp };
+    const loading = !(usersLoaded && clientsLoaded && (tenants.ready || !ways?.launched)), blank = !shopClients.length, first = { onNew: nav.onNew, onHelp: home.onHelp };
     const exits = { onPassword: people.onPassword, onExit: handleLogout };
     const form = tab === 'new' && draft && <NewContract draft={draft} shops={draftShops} wide={wide} off={off} saving={saving} error={newError} today={today} onDraft={setDraft} onSubmit={handleCreate} onClose={() => goTab('clients')} />;
     // The settings are offered where they can work: the new rules let the admin read the terms, and the server has answered
