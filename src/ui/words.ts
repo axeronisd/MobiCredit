@@ -1,0 +1,21 @@
+// Sums, dates and counts the way people read them.
+export const NB = '\u00a0';
+export const som = (n: number) => (Number.isInteger(n) ? String(n) : String(n).replace('.', ',')).replace(/\B(?=(\d{3})+(?!\d))/g, NB);
+export const count = (n: number, one: string, few: string, many: string) =>
+  n + NB + (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? few : many);
+export const people = (n: number) => count(n, 'человек', 'человека', 'человек');
+export const pays = (n: number) => count(n, 'платёж', 'платежа', 'платежей');
+export const daysWord = (n: number) => count(n, 'день', 'дня', 'дней');
+
+const MONTH_OF = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+export const MONTH = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+export const WEEKDAY = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
+export const WD = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+
+const months = (d: Date) => d.getFullYear() * 12 + d.getMonth();
+// The year is written only when the same month comes round again, otherwise it is noise
+export const farYear = (d: Date, today: Date) => (Math.abs(months(d) - months(today)) > 11 ? d.getFullYear() : 0);
+export const longDate = (d: Date) => d.getDate() + NB + MONTH_OF[d.getMonth()];
+export const dateY = (d: Date, today: Date) => longDate(d) + (farYear(d, today) ? NB + farYear(d, today) : '');
+export const shortDate = (d: Date) => d.getDate() + NB + (d.getMonth() === 4 ? 'мая' : MONTH_OF[d.getMonth()].slice(0, 3));
+export const time = (d: Date) => d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
