@@ -124,5 +124,53 @@ service cloud.firestore {
         && request.resource.data.tenantId == resource.data.tenantId;
       allow delete: if canWriteTenant(resource.data.tenantId);
     }
+
+    // Reminders and promises of a contract, contacts/{contract id}. Kept apart from the contract, so writing them
+    // never collides with a payment. Whoever takes payments writes them, and only under their own login.
+    function worksWith(tenantId) {
+      return isAdmin() || (hasProfile() && me().role in ['manager', 'cashier'] && me().tenantId == tenantId);
+    }
+
+    function isValidContact(contactId, data) {
+      return data.keys().hasOnly(['id', 'tenantId', 'remindedAt', 'remindedBy', 'promise', 'promiseAt', 'promiseBy'])
+        && data.id == contactId
+        && data.tenantId == get(/databases/$(database)/documents/clients/$(contactId)).data.tenantId
+        && data.get('remindedAt', '') is string && data.get('remindedAt', '').size() <= 40
+        && data.get('promiseAt', '') is string && data.get('promiseAt', '').size() <= 40
+        && data.get('promise', '') is string && data.get('promise', '').matches('^(\\d{2}\\.\\d{2}\\.\\d{4})?$');
+    }
+
+    // Whoever changes a mark signs it with their own login
+    function signsOwn(before, after) {
+      return (after.get('remindedAt', '') == before.get('remindedAt', '') && after.get('remindedBy', '') == before.get('remindedBy', '')
+          || after.get('remindedBy', '') == me().login)
+        && (after.get('promise', '') == before.get('promise', '') && after.get('promiseAt', '') == before.get('promiseAt', '') && after.get('promiseBy', '') == before.get('promiseBy', '')
+          || after.get('promiseBy', '') == me().login);
+    }
+
+    match /contacts/{contactId} {
+      allow read: if isAdmin() || (hasProfile() && resource.data.tenantId == me().tenantId);
+      allow create: if isValidId(contactId) && worksWith(request.resource.data.tenantId)
+        && isValidContact(contactId, request.resource.data) && signsOwn({}, request.resource.data);
+      allow update: if worksWith(resource.data.tenantId) && request.resource.data.tenantId == resource.data.tenantId
+        && isValidContact(contactId, request.resource.data) && signsOwn(resource.data, request.resource.data);
+      allow delete: if canWriteTenant(resource.data.tenantId);
+    }
+
+    // Ideas and problems people send from the service. The author cannot read them back; only the admin reads.
+    match /feedback/{feedbackId} {
+      allow read, delete: if isAdmin();
+      allow create: if isValidId(feedbackId) && hasProfile()
+        && request.resource.data.keys().hasOnly(['id', 'kind', 'text', 'uid', 'login', 'tenantId', 'at'])
+        && request.resource.data.id == feedbackId
+        && request.resource.data.kind in ['idea', 'problem']
+        && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.login == me().login
+        && request.resource.data.tenantId == me().tenantId
+        && request.resource.data.at is string && request.resource.data.at.size() <= 40;
+      allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
+        && request.resource.data.readAt is string && request.resource.data.readAt.size() <= 40;
+    }
   }
 }

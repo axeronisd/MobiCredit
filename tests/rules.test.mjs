@@ -212,6 +212,53 @@ await ok('gone: reads while profile exists', () => getDoc(doc(gone.db, 'clients/
 await ok('admin: delete staff', () => deleteDoc(doc(admin.db, `users/${gone.uid}`)));
 await denied('gone: read after delete', () => getDoc(doc(gone.db, 'clients/cl-a')));
 
+// Reminders and promises: the shop and its cashier write them, signed with their own login, only for their own contracts
+{
+  const t = '2026-12-29T10:00:00.000Z', t2 = '2026-12-29T11:00:00.000Z';
+  const note = (id, tenantId, extra) => ({ id, tenantId, ...extra });
+  const put = (who, id, data, merge = true) => setDoc(doc(who.db, 'contacts', id), data, { merge });
+  const cash = await session('note-cash@t.local');
+  await seed(`users/${cash.uid}`, profile(cash.uid, 'notecash', 'cashier', 'usr-a'));
+  const look = await session('note-look@t.local');
+  await seed(`users/${look.uid}`, profile(look.uid, 'notelook', 'viewer', 'usr-a'));
+  await ok('note: cashier writes a reminder', () => put(cash, 'cl-a', note('cl-a', 'usr-a', { remindedAt: t, remindedBy: 'notecash' })));
+  await ok('note: shop adds a promise, the reminder stays signed by the cashier', () => put(shopA, 'cl-a', note('cl-a', 'usr-a', { promise: '02.01.2027', promiseAt: t, promiseBy: 'shopa' })));
+  await ok('note: both marks are there', async () => {
+    const d = (await getDoc(doc(look.db, 'contacts/cl-a'))).data();
+    if (d.remindedBy !== 'notecash' || d.promise !== '02.01.2027') throw new Error(JSON.stringify(d));
+  });
+  await ok('note: cashier takes the promise back', () => put(cash, 'cl-a', note('cl-a', 'usr-a', { promise: '', promiseAt: t2, promiseBy: 'notecash' })));
+  await denied('note: viewer writes', () => put(look, 'cl-a', note('cl-a', 'usr-a', { remindedAt: t2, remindedBy: 'notelook' })));
+  await denied('note: signed with another login', () => put(cash, 'cl-a', note('cl-a', 'usr-a', { remindedAt: t2, remindedBy: 'shopa' })));
+  await denied('note: another shop reads', () => getDoc(doc(shopB.db, 'contacts/cl-a')));
+  await denied('note: another shop writes', () => put(shopB, 'cl-a', note('cl-a', 'usr-a', { remindedAt: t2, remindedBy: 'shopb' })));
+  await denied('note: a contract of another shop under own shop', () => put(shopB, 'cl-a2', note('cl-a2', 'usr-b', { remindedAt: t, remindedBy: 'shopb' })));
+  await denied('note: no such contract', () => put(shopA, 'cl-none', note('cl-none', 'usr-a', { remindedAt: t, remindedBy: 'shopa' })));
+  await denied('note: any other field', () => put(cash, 'cl-a', note('cl-a', 'usr-a', { totalRemaining: 0 })));
+  await denied('note: promise is not a date', () => put(cash, 'cl-a', note('cl-a', 'usr-a', { promise: 'когда-нибудь', promiseAt: t2, promiseBy: 'notecash' })));
+  await denied('note: cannot move to another shop', () => put(cash, 'cl-a', note('cl-a', 'usr-b', {})));
+  await denied('note: cashier deletes', () => deleteDoc(doc(cash.db, 'contacts/cl-a')));
+  await denied('note: a stranger without a profile', () => getDoc(doc(anon.db, 'contacts/cl-a')));
+  await ok('note: list of own shop', async () => { const s = await getDocs(query(collection(cash.db, 'contacts'), where('tenantId', '==', 'usr-a'))); if (s.size !== 1) throw new Error(`got ${s.size}`); });
+  await denied('note: list of everything', () => getDocs(collection(cash.db, 'contacts')));
+  await denied('contract itself still takes no marks from the cashier', () => setDoc(doc(cash.db, 'clients/cl-a'), { remindedAt: t }, { merge: true }));
+
+  const say = (who, login, tenantId, extra = {}, id = `fb-${login}`) => setDoc(doc(who.db, 'feedback', id), { id, kind: 'idea', text: 'Хочу поиск по дате', uid: who.uid, login, tenantId, at: t, ...extra });
+  await ok('feedback: viewer sends', () => say(look, 'notelook', 'usr-a'));
+  await ok('feedback: shop sends a problem', () => say(shopB, 'shopb', 'usr-b', { kind: 'problem' }));
+  await denied('feedback: under another login', () => say(cash, 'shopa', 'usr-a', {}, 'fb-1'));
+  await denied('feedback: under another shop', () => say(cash, 'notecash', 'usr-b', {}, 'fb-1'));
+  await denied('feedback: empty', () => say(cash, 'notecash', 'usr-a', { text: '' }));
+  await denied('feedback: longer than 1000', () => say(cash, 'notecash', 'usr-a', { text: 'а'.repeat(1001) }));
+  await denied('feedback: author cannot rewrite', () => say(look, 'notelook', 'usr-a', { text: 'другое' }));
+  await denied('feedback: author cannot read', () => getDoc(doc(look.db, 'feedback/fb-notelook')));
+  await denied('feedback: another shop cannot read', () => getDocs(collection(shopB.db, 'feedback')));
+  await denied('feedback: a stranger without a profile', () => say(anon, 'x', 'usr-a', { uid: 'x' }));
+  await ok('feedback: admin reads all', async () => { const s = await getDocs(collection(admin.db, 'feedback')); if (s.size !== 2) throw new Error(`got ${s.size}`); });
+  await ok('feedback: admin marks as read', () => setDoc(doc(admin.db, 'feedback/fb-shopb'), { readAt: t2 }, { merge: true }));
+  await denied('feedback: admin cannot rewrite the text', () => setDoc(doc(admin.db, 'feedback/fb-shopb'), { text: 'x' }, { merge: true }));
+}
+
 // Nothing was lost on the way
 await ok('contracts still there', async () => {
   const s = await getDocs(collection(admin.db, 'clients'));
