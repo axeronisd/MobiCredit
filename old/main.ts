@@ -7,7 +7,7 @@ import address from '../site.json';
 const emulators = !!import.meta.env.VITE_EMULATORS; // local checks only
 const $ = (id: string) => document.getElementById(id)!;
 const login = localStorage.getItem('installments-saved-login') ?? '';
-const signInScreen = () => location.replace(address.site + location.pathname + location.search + (login && `#login=${encodeURIComponent(login)}`));
+const signIn = address.site + location.pathname + location.search + (login && `#login=${encodeURIComponent(login)}`), signInScreen = () => location.replace(signIn);
 const post = (url: string, body: BodyInit) => fetch(url, { method: 'POST', body, signal: AbortSignal.timeout?.(20_000) });
 
 // Where Firebase keeps a sign-in: localStorage, and IndexedDB for those who last came before 29.12.2026
@@ -57,6 +57,7 @@ async function move() {
     if (code) location.replace(`${address.site}/#move=${code}`); else signInScreen();
   } catch (e) {
     console.error('Sign-in not moved', e);
+    ($('password') as HTMLAnchorElement).href = signIn;
     $('wait').hidden = true;
     $('trouble').hidden = false;
   }

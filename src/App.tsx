@@ -192,7 +192,7 @@ export default function App() {
         if (code) {
           try {
             const { token } = await api<{ token: string }>('arrive', { code });
-            if (!active) return;
+            if (!active || auth.currentUser) return; // somebody has signed in meanwhile in another tab: whoever is in stays
             await signInWithCustomToken(auth, token);
             api('arrive', { code, done: true }).catch(() => {}); // unheard: the old address may bring the same sign-in once more
             return; // the listener fires again with the signed-in user
@@ -212,6 +212,7 @@ export default function App() {
       }
 
       moveCode.current = null; // whoever is signed in here stays, also after the move has just worked
+      setMoveTrouble(null);
       setAuthReady(false);
       setProfileLoadError(false);
       try {

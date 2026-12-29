@@ -34,7 +34,7 @@ export async function all(base) {
   }
   for (const name of names) for (let page = ''; ;) {
     const r = await ask(`${at(base)}/${name}?pageSize=300&pageToken=${encodeURIComponent(page)}`);
-    for (const d of r.documents ?? []) docs.set(d.name.slice(inside(base).length + 1), { fields: d.fields ?? {}, time: Date.parse(d.updateTime) });
+    for (const d of r.documents ?? []) docs.set(d.name.slice(inside(base).length + 1), { fields: d.fields ?? {}, time: Date.parse(d.updateTime), version: d.updateTime });
     if (!(page = r.nextPageToken ?? '')) break;
   }
   return docs;
@@ -43,7 +43,10 @@ async function write(base, writes) {
   for (let i = 0; i < writes.length;) { // Firestore takes 500 at once and 10 MB
     let size = 0, n = 0;
     while (i + n < writes.length && n < 400 && (size += JSON.stringify(writes[i + n]).length) < 4e6 || !n) n++;
-    await ask(`${at(base)}:commit`, { writes: writes.slice(i, i + n) });
+    try { await ask(`${at(base)}:commit`, { writes: writes.slice(i, i + n) }); } catch (e) {
+      if (/FAILED_PRECONDITION|ALREADY_EXISTS|NOT_FOUND/.test(e.message)) throw new Refused(`Пока копировали, в базе ${base} кто-то записал. Его запись цела, копирование не закончено. Проверьте, что туда никто не пишет, и повторите.`);
+      throw e;
+    }
     i += n;
   }
 }
@@ -53,6 +56,7 @@ const facts = (docs) => ({ записей: docs.size, договоров: contra
 class Refused extends Error {}
 
 export async function copy(from, to, { since, list, lose, go } = {}) {
+  const began = `${new Date(Date.now() + 216e5).toISOString().slice(0, 19)}+06:00`; // for --since afterwards: nobody has to look at the clock
   if (!from || !to || from === to) throw new Refused('Назовите две разные базы: откуда и куда.');
   const [a, b] = [await all(from), await all(to)], markA = a.get(MARK), markB = b.get(MARK);
   a.delete(MARK); b.delete(MARK);
@@ -61,6 +65,8 @@ export async function copy(from, to, { since, list, lose, go } = {}) {
   // Without an offset the time would be read by the clock of Cloud Shell, six hours away from Bishkek
   if (since && (Number.isNaN(after) || !/(Z|[+-]\d\d:\d\d)$/.test(since))) throw new Refused('Время не понято. Нужен и часовой пояс, пример: 2027-01-20T18:00+06:00');
   if (chosen && !after) throw new Refused('Вместе с --list назовите ту же минуту: --since=…');
+  // What is only in the filled base may be new there, not deleted here: a person has to look at every line first
+  if (after && go && !chosen) throw new Refused('С --since сначала посмотрите список: та же команда без --go, потом --list=changes.txt --go.');
   const part = !!after, wanted = (id) => !chosen || chosen.has(id);
   const put = [...a].filter(([id, d]) => wanted(id) && !(d.time <= after) && !same(d.fields, b.get(id)?.fields)).map(([id]) => id);
   const gone = [...b.keys()].filter((id) => wanted(id) && !a.has(id));
@@ -68,16 +74,18 @@ export async function copy(from, to, { since, list, lose, go } = {}) {
   // Whatever was written into the filled base after that minute, or after the last copy between these two, would be lost: shops may already work there
   const was = after || Math.max(markB?.fields.from.stringValue === from ? markB.time : 0, markA?.fields.from.stringValue === to ? markA.time : 0);
   const fresh = [...put, ...gone].filter((id) => b.get(id)?.time > was);
-  const plan = { откуда: facts(a), куда: facts(b), 'записать или заменить': put.length, удалить: gone.length, 'пропадёт записанное там позже': fresh.length };
+  const plan = { начато: began, откуда: facts(a), куда: facts(b), 'записать или заменить': put.length, [part ? 'есть только в той, куда копируем' : 'удалить']: gone.length, ...((go || !part) && { 'пропадёт записанное там позже': fresh.length }) };
   if (part && !go) {
     const name = 'changes.txt', when = (id) => new Date((a.get(id) ?? b.get(id)).time + 216e5).toISOString().slice(0, 16).replace('T', ' ');
-    writeFileSync(name, [...put.map((id) => `${id}  ${when(id)}  ${b.has(id) ? 'изменено' : 'новое'}`), ...gone.map((id) => `${id}  ${when(id)}  удалено`)].join('\n') + '\n');
+    writeFileSync(name, [...put.map((id) => `${id}  ${when(id)}  ${b.has(id) ? 'изменено' : 'новое'}`), ...gone.map((id) => `${id}  ${when(id)}  только в ${to}, перенос её УДАЛИТ`)].join('\n') + '\n');
     return { ...plan, список: name };
   }
   if (!go) return plan;
   if (fresh.length && Number(lose) !== fresh.length) throw new Refused(`В базе ${to} после ${part ? 'этой минуты' : 'прошлого копирования'} изменили записей: ${fresh.length}. Они пропадут. Если там уже работают магазины, останавливайтесь. Если это была проверка, повторите с --lose=${fresh.length}`);
-  await write(to, [...put.map((id) => ({ update: { name: `${inside(to)}/${id}`, fields: a.get(id).fields } })), ...gone.map((id) => ({ delete: `${inside(to)}/${id}` }))]);
-  if (!part) await write(to, [{ update: { name: `${inside(to)}/${MARK}`, fields: { from: { stringValue: from } } } }]);
+  await write(to, [...put.map((id) => ({ update: { name: `${inside(to)}/${id}`, fields: a.get(id).fields }, currentDocument: b.has(id) ? { updateTime: b.get(id).version } : { exists: false } })),
+    ...gone.map((id) => ({ delete: `${inside(to)}/${id}`, currentDocument: { updateTime: b.get(id).version } }))]);
+  // `at` makes every mark differ: Firestore keeps the former time of a document that is written with the same content
+  if (!part) await write(to, [{ update: { name: `${inside(to)}/${MARK}`, fields: { from: { stringValue: from }, at: { stringValue: new Date().toISOString() } } } }]);
   // Both are read anew: a payment that slipped into the first base during the copy must not pass unnoticed
   const [a2, c] = [await all(from), await all(to)]; a2.delete(MARK); c.delete(MARK);
   const wrong = (part ? [...put, ...gone] : [...new Set([...a2.keys(), ...c.keys()])]).filter((id) => !same(a2.get(id)?.fields, c.get(id)?.fields));
@@ -93,7 +101,7 @@ function close(database, forAll) {
   writeFileSync(new URL('firestore.rules', out), closed(readFileSync(new URL('firestore.rules', root), 'utf8'), forAll));
   writeFileSync(new URL('firebase.json', out), JSON.stringify({ firestore }));
   return `База ${database}. Правила готовы: ${forAll ? 'никто не читает и не пишет' : 'все читают, никто не пишет'}. Ничего не изменено. Опубликовать:
-npx -y firebase-tools@13 deploy --config dist-closed/firebase.json --project ${live.projectId} --only firestore
+cd "${fileURLToPath(root)}"; npx -y firebase-tools@13 deploy --config dist-closed/firebase.json --project ${live.projectId} --only firestore
 Открыть обратно: консоль Firebase, Rules, история, прошлая версия, Restore.`;
 }
 
@@ -122,7 +130,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const answer = what === 'copy' ? await copy(...bases, o) : what === 'revoke' ? await revoke(o.go) : what === 'moved' ? await moved(bases[0] ?? live.firestoreDatabaseId)
       : what === 'closed' ? close(bases[0] ?? live.firestoreDatabaseId, o.all) : 'Команды: copy, closed, moved, revoke. Подробности вверху этого файла.';
     console.log(answer);
-    if (!o.go && (what === 'copy' || what === 'revoke')) console.log('Ничего не изменено. Сделать: та же команда с --go.');
+    if (!o.go && (what === 'copy' || what === 'revoke')) console.log(o.since ? 'Ничего не изменено. Перенести: оставить в changes.txt нужные строки и повторить с --list=changes.txt --go.' : 'Ничего не изменено. Сделать: та же команда с --go.');
   } catch (e) {
     console.error(e instanceof Refused ? `Остановлено: ${e.message}` : e);
     process.exitCode = 1;

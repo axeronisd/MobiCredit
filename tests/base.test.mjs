@@ -48,7 +48,7 @@ await check('after a restored minute: only what was written later, once, and onl
   await put(A, 'clients/c10', contract('c10', 1)); await put(A, 'clients/c11', contract('c11', 2)); await put(A, 'clients/c12', contract('c12', 0, { spoiled: { booleanValue: true } }));
   const p = await copy(A, C, { since }); const list = readFileSync(p.список, 'utf8').trim().split('\n'); assert.equal(list.length, 3); assert.match(list[0], /^clients\/c10 {2}\d{4}-\d\d-\d\d \d\d:\d\d {2}изменено$/);
   writeFileSync('changes.txt', list.slice(0, 2).join('\r\n'));
-  await assert.rejects(copy(A, C, { list: 'changes.txt', go: true }), /--since/);
+  await assert.rejects(copy(A, C, { list: 'changes.txt', go: true }), /--since/); await assert.rejects(copy(A, C, { since, go: true }), /посмотрите список/);
   for (const n of [2, 0]) assert.equal((await copy(A, C, { since, list: 'changes.txt', go: true }))['записать или заменить'], n);
   const c = await all(C); assert.deepEqual(['c10', 'c11', 'c12'].map((k) => c.get(`clients/${k}`).fields.totalRemaining.integerValue), ['1', '2', '12']);
   await pause(); await put(C, 'clients/c10', contract('c10', 500)); // a shop already works in the restored base
@@ -59,6 +59,25 @@ await check('written into the first base during the copy: noticed, and the next 
   globalThis.fetch = async (url, how) => { if (!slipped && String(url).includes(`${D}/documents:commit`)) { slipped = true; await put(A, 'clients/c20', contract('c20', 3)); await put(A, 'clients/slipped', contract('slipped', 4)); } return real(url, how); };
   try { await assert.rejects(copy(A, D, { go: true }), /Не сошлось записей: 2/); } finally { globalThis.fetch = real; }
   assert.equal((await copy(A, D, { go: true })).сошлось, true); assert.equal((await all(D)).get('clients/slipped').fields.totalRemaining.integerValue, '4');
+});
+await check('ten minutes after the launch: what shops have made in the new base is not taken for deleted', async () => {
+  const N = `launch-${run}`, { начато: since } = await copy(A, N, { go: true }); assert.ok(Date.now() - Date.parse(since) < 120_000); await pause(); await put(N, 'clients/opened', contract('opened', 6));
+  const p = await copy(A, N, { since }); assert.deepEqual([p['записать или заменить'], p['есть только в той, куда копируем']], [0, 1]); assert.match(readFileSync(p.список, 'utf8'), /^clients\/opened .+ только в launch-\d+, перенос её УДАЛИТ$/m);
+  await assert.rejects(copy(A, N, { since, go: true, lose: '1' }), /посмотрите список/); assert.ok((await all(N)).has('clients/opened'));
+});
+await check('the copy of the evening after a rehearsal: neither the repeat nor the way back is taken for lost payments', async () => {
+  const L = `evening-${run}`; await copy(A, L, { go: true });
+  for (const left of [40, 41]) { await pause(); await put(A, 'clients/c40', contract('c40', left)); await pause(); assert.equal((await copy(A, L, { go: true })).сошлось, true); }
+  await pause(); await put(L, 'clients/c40', contract('c40', 39)); assert.equal((await copy(L, A, { go: true })).сошлось, true);
+});
+await check('a payment taken in the second base between the look and the write stays', async () => {
+  const E = `race-${run}`, real = globalThis.fetch; await copy(A, E, { go: true }); await pause();
+  for (const [id, was] of [['c30', 30], ['c31', 31], ['raced', undefined]]) { // changed, deleted and new in the first base
+    was === 31 ? await put(A, `clients/${id}`) : await put(A, `clients/${id}`, contract(id, 1000)); let paid;
+    globalThis.fetch = async (url, how) => { if (!paid && String(url).includes(`${E}/documents:commit`)) { paid = true; await put(E, `clients/${id}`, contract(id, 7)); } return real(url, how); };
+    try { await assert.rejects(copy(A, E, { go: true }), /Его запись цела/); } finally { globalThis.fetch = real; }
+    assert.equal((await all(E)).get(`clients/${id}`).fields.totalRemaining.integerValue, '7'); await copy(A, E, { go: true, lose: '1' });
+  }
 });
 await check('mistakes in the command change nothing', async () => {
   for (const bad of [[A, A], [A, undefined], ['empty', A]]) await assert.rejects(copy(...bad, { go: true })); for (const since of ['вчера', '2027-01-20T18:00', '2027-01-20']) await assert.rejects(copy(A, B, { since }), /Время/);
