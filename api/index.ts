@@ -92,7 +92,7 @@ const words = (raw: unknown) => String(raw ?? '').replace(/[\p{C}\s]+/gu, ' ').t
 async function createShop(request: Request, body: any) {
   const who = await person(request);
   const { db } = admin();
-  const profile = db.doc(`users/${who.uid}`);
+  const profile = db.doc(`users/${who.uid}`), edition = String(body.edition ?? ''); // of the terms named next to the button
   if ((await profile.get()).exists) return json({ ok: true }); // a second press, or a person who already has a shop
   const { open, trialDays } = await settings();
   if (!open) throw new Say(503, 'Регистрация пока закрыта.');
@@ -119,6 +119,7 @@ async function createShop(request: Request, body: any) {
     marks.forEach((m, i) => used[i].exists || tx.create(m, { tenantId, at: Timestamp.fromMillis(now) }));
     tx.create(profile, { id: who.uid, login: name, role: 'manager', tenantId, createdAt: new Date(now + 6 * HOUR).toISOString().slice(0, 10).split('-').reverse().join('.') });
     tx.create(db.doc(`tenants/${tenantId}`), { id: tenantId, name, owner, phone, email: who.email, plan: 'trial', paidUntil: until, openUntil: until, createdAt: Timestamp.fromMillis(now) });
+    if (/^\d{4}-\d\d-\d\d$/.test(edition)) tx.create(db.doc(`agreements/${tenantId}-${edition}`), { tenantId, uid: who.uid, login: name, edition, at: Timestamp.fromMillis(now) });
   });
   return json({ ok: true });
 }

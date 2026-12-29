@@ -3,7 +3,7 @@ import { ClientInstallment, PaymentLogEntry, UserAccount } from './types';
 import { contractStatus } from './report';
 import { isReadable, applyPayment, undoPayment, editContract, dueWithin, sortClients, SORT_LABEL, SortMode, type ContractTerms } from './contract';
 import { printSchedule } from './print';
-import { homeGroups, matches, owedNow, shopTotals, takenInMonth, takenOn } from './plan';
+import { homeGroups, matches, oldPages, owedNow, shopTotals, takenInMonth, takenOn } from './plan';
 import { inRange, rangeOf, type Period } from './period';
 import { groupPeople, inOrder, personKey } from './people';
 import { type ContactNote, type Feedback } from './notes';
@@ -35,6 +35,9 @@ import { ApiError, enter, enterWithGoogle, googleTrouble, inApp, joinGoogle, mai
 import { useTenants } from './tenants';
 import { termOf, today as bishkek, type Tenant } from './term';
 import { lastWays, serverNow, useWays } from './ways';
+import { useFreshPage } from './fresh';
+import { accept, agreementOf, EDITION, RELEASE, type Agreement } from './legal';
+import { windowFor, type Seen } from './news';
 
 // Come later than the first screen: few people need them on a given day
 const Join = later(() => import('./ui/Join').then((m) => m.Join));
@@ -48,6 +51,7 @@ const ShopTerm = later(() => import('./ui/Admin').then((m) => m.ShopTerm)), NewS
 const Mail = later(() => import('./ui/Mail').then((m) => m.Mail));
 const Plan = later(() => import('./ui/Plan').then((m) => m.Plan));
 const Welcome = later(() => import('./ui/Welcome').then((m) => m.Welcome));
+const News = later(() => import('./ui/News').then((m) => m.News));
 
 // The page behind a letter from Firebase leads here
 const came = new URLSearchParams(location.search);
@@ -178,7 +182,7 @@ export default function App() {
     return () => { removeEventListener('online', see); removeEventListener('offline', see); };
   }, []);
   const off = serverLost || !online;
-  const ways = useWays(online);
+  const ways = useWays(online), newer = useFreshPage();
   // Brought beforehand, so that "Создать магазин" opens at once even on a slow line
   useEffect(() => { if (ways?.launched && !currentUser) import('./ui/Join').catch(() => {}); }, [ways?.launched, !currentUser]);
   const [dataLoadError, setDataLoadError] = useState(false);
@@ -351,6 +355,23 @@ export default function App() {
   const atShop = currentUser?.role === 'admin' ? selectedTenantFilter : currentUser?.tenantId;
   const tenant = tenants.map?.get(atShop ?? ''), aboutTerm = aboutShop(atShop), term = aboutTerm?.term, shut = term?.kind === 'expired';
 
+  // Has this shop accepted the terms. Null: not yet; undefined: nobody to ask, no answer, or the published rules do not know about them
+  const [agreed, setAgreed] = useState<Agreement | null | undefined | 'asking'>();
+  const [greeting, setGreeting] = useState<'news' | 'terms' | null>(null);
+  useEffect(() => {
+    setGreeting(null); // it was for another login
+    if (!EDITION || currentUser?.role !== 'manager') return setAgreed(undefined);
+    let live = true;
+    setAgreed('asking');
+    agreementOf(currentUser).then((a) => live && setAgreed(a), () => live && setAgreed(undefined));
+    return () => { live = false; };
+  }, [currentUser, dataRetry]);
+  const greeted = (put: Seen) => {
+    const key = `mc-news-${currentUser!.id}`;
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? '{}'), ...put }));
+    setGreeting(null);
+  };
+
   const [bill, setBill] = useState(cameBill);
   const forgetBill = () => { setBill(null); if (location.search) history.replaceState(null, '', location.pathname); };
   useEffect(() => {
@@ -360,6 +381,7 @@ export default function App() {
   }, [bill, currentUser, tenants.ready]);
 
   const openClient = (c: ClientInstallment, to: 'pay' | 'card') => {
+    if (to === 'pay' && savingNow.current) return; // the layer over the screen stops a finger, not a keyboard
     if (to === 'pay' && isShut(c.tenantId)) return setRefused({ what: 'pay', shop: c.tenantId });
     if (view === 'list') listScrollPos.current = window.scrollY;
     setPicker(null);
@@ -418,7 +440,7 @@ export default function App() {
   const [payAmount, setPayAmount] = useState<string>('');
   const [paymentSuccess, setPaymentSuccess] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(''); // what is being written, in words for the screen
   const savingNow = useRef(false); // state is too slow for a double press
   // The payment just written: its screen, and the mark on the row it came from
   const [accepted, setAccepted] = useState<{ saved: ClientInstallment; entryId: string; earlier: boolean } | null>(null);
@@ -650,14 +672,14 @@ export default function App() {
   };
 
   // Every change of money goes through here, one at a time
-  const saveContract = async (id: string, change: (fresh: ClientInstallment) => ClientInstallment, sentBefore = false) => {
+  const saveContract = async (id: string, change: (fresh: ClientInstallment) => ClientInstallment, sentBefore = false, say = 'Записываем') => {
     savingNow.current = true;
-    setSaving(true);
+    setSaving(say);
     try {
       return await changeContract(id, change, sentBefore);
     } finally {
       savingNow.current = false;
-      setSaving(false);
+      setSaving('');
     }
   };
 
@@ -687,7 +709,7 @@ export default function App() {
   const handleCreate = async () => {
     if (!draft || savingNow.current) return;
     savingNow.current = true;
-    setSaving(true);
+    setSaving('Записываем');
     setNewError(null);
     const contract = contractOf(draft, draftTenant, new Date());
     try {
@@ -698,7 +720,7 @@ export default function App() {
       setNewError((error as Error).message);
     } finally {
       savingNow.current = false;
-      setSaving(false);
+      setSaving('');
     }
   };
 
@@ -768,7 +790,7 @@ export default function App() {
         const undone = undoPayment(fresh, entryId, currentUser?.login || '', new Date());
         if (!undone) throw new SaveError('Этот платёж уже нельзя отменить: после него договор менялся.');
         return undone;
-      });
+      }, false, 'Отменяем платёж');
       setAccepted(null);
       setPaymentSuccess(`Платёж ${entry.amount.toLocaleString()} сом отменён`);
     } catch (error) {
@@ -931,6 +953,17 @@ export default function App() {
   const staffHere = isAdmin && !atShops ? users.filter((u) => tenantOf(u) === selectedTenantFilter) : users;
   const people = currentUser && { users: staffHere, me: currentUser, wide, onAdd: () => setAdding(true), onDelete: handleDeleteUserAccount, onPassword: () => setChangingPassword(true),
     ...(currentUser.role === 'manager' && ways?.launched && { onMail: () => setMailing(currentUser.login) }) };
+  const loaded = usersLoaded && clientsLoaded && (tenants.ready || !ways?.launched);
+  // Greets on the first screen, over nothing and never in the middle of a payment
+  const canGreet = !!currentUser && authReady && loaded && !off && !saving && activeTab === 'home' && view === 'list' && agreed !== 'asking';
+  useEffect(() => {
+    if (!canGreet || greeting || document.querySelector('dialog[open]')) return;
+    setGreeting(windowFor({ user: currentUser, release: RELEASE, ownTerm: !!tenant, agreed, seen: JSON.parse(localStorage.getItem(`mc-news-${currentUser.id}`) ?? '{}'), now: serverNow() }));
+  }, [canGreet, agreed]);
+  const terms = { agreed: agreed === 'asking' ? undefined : agreed, onTerms: () => setGreeting('terms') };
+  // A reload loses what is typed and what is not answered yet, so it is offered only when there is nothing of the kind
+  const mayReload = !draft && !letters.idea && !letters.problem && !Object.values<{ sent: boolean }>(unconfirmed.current).some((x) => x.sent);
+
   const fresh = readsFeedback ? feedback.filter((x) => !x.readAt).length : 0;
   const nav = currentUser && { tab, role: currentUser.role, atShops, fresh, onTab: goTab, onNew: canEdit ? openNew : undefined, plan };
   const talk = contacts && !atShops ? setWriting : undefined; // the admin outside a shop reads messages instead of writing them
@@ -938,6 +971,7 @@ export default function App() {
   const atHome = tab === 'home' && (wide || view === 'list');
   const notes = (
     <>
+      {newer && mayReload && (atHome || tab === 'shops') && <p className="strip" role="status" id="newer_strip"><Ic n="again" s={22} /><span><b>Вышло обновление</b></span><button type="button" className="lnk" id="btn_reload" onClick={() => location.reload()}>Обновить</button></p>}
       {isAdmin && !atShops && <p className={atHome && term ? 'strip up' : 'strip'} id="shop_strip"><Ic n="shop" s={22} /><span>Вы смотрите магазин <b>{here}</b></span><button type="button" className="lnk" id="btn_leave_shop" onClick={() => enterShop('all')}>Выйти к{NB}списку</button></p>}
       {isAdmin && atHome && term && <p className="strip term" id="term_admin"><Ic n="cal" s={22} /><span>{cap(inWords(term, bishkek(serverNow())))}</span><button type="button" className="lnk" id="btn_admin_term" onClick={aboutTerm!.onPlan}>Изменить срок</button></p>}
       {atHome && aboutTerm && !(starting && term?.kind === 'trial' && term.left > 0) && <TermBar {...aboutTerm} />}
@@ -965,13 +999,13 @@ export default function App() {
     if (dataLoadError) {
       return <Trouble title="Не удалось загрузить данные" text="Проверьте соединение и повторите загрузку. Пока данные не получены, суммы и количество не показываются как нули." onRetry={() => { setUsersLoaded(false); setClientsLoaded(false); setDataRetry((n) => n + 1); }} onExit={handleLogout} />;
     }
-    const loading = !(usersLoaded && clientsLoaded && (tenants.ready || !ways?.launched)), blank = !shopClients.length, first = { onNew: nav.onNew, onHelp: home.onHelp };
+    const loading = !loaded, blank = !shopClients.length, first = { onNew: nav.onNew, onHelp: home.onHelp };
     const exits = { onPassword: people.onPassword, onExit: handleLogout };
-    const form = tab === 'new' && draft && <NewContract draft={draft} shops={draftShops} wide={wide} off={off} saving={saving} error={newError} today={today} onDraft={setDraft} onSubmit={handleCreate} onClose={() => goTab('clients')} />;
+    const form = tab === 'new' && draft && <NewContract draft={draft} shops={draftShops} wide={wide} off={off} saving={!!saving} error={newError} today={today} onDraft={setDraft} onSubmit={handleCreate} onClose={() => goTab('clients')} />;
     // The settings are offered where they can work: the new rules let the admin read the terms, and the server has answered
     const shopsList = <Shops shops={shopRows} wide={wide} today={bishkek(serverNow())} onShop={enterShop} onAll={() => goTab('clients')} onTerm={setTermShop} onSettings={tenants.map && ways ? () => setNewShops(true) : undefined} />;
-    const logins = atShops ? <Logins {...people} moving={migrating} onMove={handleMigrateAll} /> : <Staff {...people} onBack={() => goTab('more')} />;
-    const help = <Help wide={wide} mail={ways?.launched} marks={!!contacts} earnings={seesMarkup} onTalk={talk} onBack={() => goTab('more')} />;
+    const logins = atShops ? <Logins {...people} pages={tab === 'users' ? oldPages(clients, today) : []} moving={migrating} onMove={handleMigrateAll} /> : <Staff {...people} onBack={() => goTab('more')} />;
+    const help = <Help wide={wide} mail={ways?.launched} marks={!!contacts} earnings={seesMarkup} onTalk={talk} onBack={() => goTab('more')} {...terms} />;
     const opening = <Opening lost={extraLost} onRetry={loadExtra} />;
     const fileShop = (tenantId?: string) => shopLogin(tenantId) || '';
     const files = { clients: shopClients, book: tenantFilteredClients, range, period, today, wide, onPeriod: pickPeriod, onFile: (kind: Report) => extra!.saveReport(kind, shopClients, tenantFilteredClients, range, fileShop, seesMarkup), onBack: () => goTab('more') };
@@ -1031,7 +1065,7 @@ export default function App() {
     <NotesCtx.Provider value={notes}>
       <div className={shut ? 'app shut4' : 'app'}>
         <StackDefs />
-        {saving && <div className="mc busy">{!paying && !editing && tab !== 'new' && <p role="status"><span className="spin" />Записываем</p>}</div>}
+        {saving && <div className="mc busy">{!paying && !editing && tab !== 'new' && <p role="status"><span className="spin" />{saving}</p>}</div>}
         {screen()}
 
         {picker && <Picker kind={picker} clients={shopClients} today={today} shopOf={shopOf} onClose={() => setPicker(null)} onPerson={(c) => { if (picker !== 'remind') return openClient(c, picker === 'pay' ? 'pay' : 'card'); setPicker(null); waPhones(c).length ? setReminding(c.id) : openClient(c, 'card'); }} />}
@@ -1043,11 +1077,11 @@ export default function App() {
             onDelete={() => { setMenuOpen(false); handleDeleteClient(selectedClient); }} />
         )}
         {paying && selectedClient && (
-          <PaySheet c={selectedClient} today={today} amount={payAmount} saving={saving} error={paymentError} onAmount={setPayAmount} onSubmit={handleMakePayment}
+          <PaySheet c={selectedClient} today={today} amount={payAmount} saving={!!saving} error={paymentError} onAmount={setPayAmount} onSubmit={handleMakePayment}
             onOpen={!wide && view === 'list' ? () => openClient(selectedClient, 'card') : undefined}
             onClose={() => { setPaying(false); setPaymentError(null); if (!wide && view === 'list') setSelectedClient(null); }} />
         )}
-        {editingNow && <EditSheet c={editingNow} today={today} saving={saving} error={editError} onSave={handleEdit} onClose={() => setEditing(null)} />}
+        {editingNow && <EditSheet c={editingNow} today={today} saving={!!saving} error={editError} onSave={handleEdit} onClose={() => setEditing(null)} />}
         {adding && currentUser && <NewLogin users={users} shops={draftShops} tenant={isAdmin ? selectedTenantFilter : currentUser.tenantId!} onClose={() => setAdding(false)} />}
         {changingPassword && currentUser && <PasswordSheet who={currentUser.login} onDone={() => { setChangingPassword(false); setToast('Пароль изменён'); }} onClose={() => setChangingPassword(false)} />}
         {remindingNow && <RemindSheet c={remindingNow} onGone={() => reminded(remindingNow)} onClose={() => setReminding(null)} />}
@@ -1066,6 +1100,9 @@ export default function App() {
         }} />}
         {aside === 'forgot' && <Forgot login={login} onLogin={setLogin} onClose={() => setAside(null)} />}
         {aside === 'app' && <InApp make={!!join} onSaid={setToast} onClose={() => setAside(null)} />}
+        {greeting && currentUser && currentUser.role !== 'admin' && <News key={greeting} kind={greeting} role={currentUser.role} wide={wide} marks={!!contacts} mail={!!ways?.launched && !(auth.currentUser && mailOf(auth.currentUser))} free={!term || term.kind === 'free'} asks={agreed === null}
+          onAccept={async () => { setAgreed(await accept(currentUser)); greeted({ news: RELEASE }); setToast('Условия приняты'); }}
+          onClose={() => greeted({ news: RELEASE, ...(agreed === null && { later: serverNow() }) })} />}
         {question && <Ask q={question} />}
         <div role="status">{toast && <p className="mc toast">{toast}</p>}</div>
       </div>

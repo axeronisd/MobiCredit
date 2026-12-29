@@ -1,7 +1,9 @@
 import React from 'react';
+import { DOCS, type Agreement } from '../legal';
 import { draw, type StackLayer } from '../stack';
 import { Page, TALK, WidePage, type Talk } from './Shell';
 import { Ic, Mark, StackView } from './parts';
+import { longDate, NB, time } from './words';
 
 const STATE: Record<string, StackLayer['state']> = { p: 'paid', d: 'due', l: 'late', w: 'wait' };
 const pic = (letters: string, up?: boolean) => (
@@ -70,6 +72,7 @@ const topics = (marks: boolean, earnings: boolean, mail: boolean): Topics => [
   ]],
   ['Частые вопросы', pic('pppppp'), [
     <><b>Видят ли другие магазины моих клиентов?</b> Нет, каждый магазин видит только свои договоры.</>,
+    <><b>Что сказать покупателю о его данных?</b> «Ваше имя, ИНН, телефоны, данные покупки и платежей мы храним в электронном сервисе MobileCredit, его серверы стоят за пределами Кыргызстана. Это нужно, чтобы вести вашу рассрочку. Узнать, что записано, исправить или удалить можно у нас в магазине».</>,
     <><b>Можно работать с нескольких телефонов?</b> Да, войдите с тем же логином.</>,
     <><b>Нет кнопок «Новая» и «Принять»?</b> Так и должно быть: у просмотра их нет, у кассира нет только «Новой», правки и удаления.</>,
     <><b>«Печать» ничего не открывает?</b> Разрешите всплывающие окна для этого сайта.</>,
@@ -90,14 +93,28 @@ const jump = (i: number) => {
   h.querySelector('summary')?.focus({ preventScroll: true });
 };
 
+// `agreed`: when this shop accepted the terms; null: not yet, undefined: not known or not asked of this person
+export interface Terms { agreed?: Agreement | null; onTerms?: () => void }
+const full = (d: Date) => longDate(d) + NB + d.getFullYear();
+const Papers = ({ agreed, onTerms }: Terms) => DOCS && (
+  <section className="grp talk" id="help_papers"><header><h2>Условия и данные</h2></header>
+    <ul className="lst">
+      {([[DOCS.terms, 'Условия сервиса', 'Цена, возврат денег'], [DOCS.privacy, 'Политика данных', 'Что хранится, где и как удалить']] as const).map(([href, title, about]) => <li key={href}><a href={href} target="_blank" rel="noreferrer"><Ic n="page" /><span><b>{title}</b><small>{about}</small></span><Ic n="next" s={20} /></a></li>)}
+    </ul>
+    {agreed ? <p className="hint" id="help_agreed">Приняты {full(agreed.at)} в{NB}{time(agreed.at)}, логин {agreed.login}. Редакция от {full(new Date(`${agreed.edition}T00:00`))}.</p>
+      : agreed === null && onTerms && <button type="button" className="btn soft" id="btn_terms" onClick={onTerms}>Принять условия</button>}
+  </section>
+);
+
 // `out`: from the sign-in form, without the menu
-export function Help({ wide, out, mail = false, marks = false, earnings = true, onTalk, onBack }: { wide: boolean; out?: boolean; mail?: boolean; marks?: boolean; earnings?: boolean; onTalk?: Talk; onBack: () => void }) {
+export function Help({ wide, out, mail = false, marks = false, earnings = true, onTalk, onBack, ...terms }: Terms & { wide: boolean; out?: boolean; mail?: boolean; marks?: boolean; earnings?: boolean; onTalk?: Talk; onBack: () => void }) {
   const all = topics(marks, earnings, mail);
   if (!wide || out) {
     return (
       <Page title="Как пользоваться" id="help_view" onBack={onBack}>
         {all.map((_, i) => <Topic key={i} i={i} all={all} open={wide || i === 2} />)}
         {onTalk && <section className="grp talk"><header><h2>Написать администратору</h2></header><ul className="lst">{TALK.map(([k, icon, t]) => <li key={k}><button type="button" id={`btn_${k}`} onClick={() => onTalk(k)}><Ic n={icon} /><span><b>{t}</b></span><Ic n="next" s={20} /></button></li>)}</ul></section>}
+        <Papers {...terms} />
       </Page>
     );
   }
@@ -108,7 +125,7 @@ export function Help({ wide, out, mail = false, marks = false, earnings = true, 
           {all.map(([t], i) => <button type="button" key={i} onClick={() => jump(i)}><i>{i + 1}</i>{t}</button>)}
           {onTalk && <><hr />{TALK.map(([k, icon, t]) => <button type="button" className="tk" key={k} id={`btn_${k}`} onClick={() => onTalk(k)}><Ic n={icon} />{t}</button>)}</>}
         </nav>
-        <div>{all.map((_, i) => <Topic key={i} i={i} all={all} open />)}</div>
+        <div>{all.map((_, i) => <Topic key={i} i={i} all={all} open />)}<Papers {...terms} /></div>
       </div>
     </WidePage>
   );

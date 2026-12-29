@@ -3,7 +3,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from 'firebase/auth';
 import {
-  getFirestore, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, deleteDoc, writeBatch, collection, query, where,
+  getFirestore, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, deleteDoc, writeBatch, collection, query, where, serverTimestamp,
 } from 'firebase/firestore';
 
 const PROJECT = 'demo-mobicredit';
@@ -264,6 +264,29 @@ await denied('gone: read after delete', () => getDoc(doc(gone.db, 'clients/cl-a'
   await ok('note: shop deletes a contract without marks', () => whole(shopA, 'cl-plain'));
   await denied('note: no marks on a deleted contract', () => put(cash, 'cl-marked', note('cl-marked', 'usr-a', { remindedAt: t2, remindedBy: 'notecash' })));
   await denied('contract itself still takes no marks from the cashier', () => setDoc(doc(cash.db, 'clients/cl-a'), { remindedAt: t }, { merge: true }));
+
+  // Accepted terms: the owner of the shop, once per edition, for good
+  const yes = (who, login, tenantId, extra = {}, id) => { const data = { tenantId, uid: who.uid, login, edition: '2027-01-31', at: serverTimestamp(), ...extra }; return setDoc(doc(who.db, 'agreements', id ?? `${tenantId}-${data.edition}`), data); };
+  const terms = (who, id = 'usr-a-2027-01-31') => getDoc(doc(who.db, 'agreements', id));
+  await ok('terms: owner asks before accepting', async () => { if ((await terms(shopA)).exists()) throw new Error('already there'); });
+  await denied('terms: cashier accepts', () => yes(cash, 'notecash', 'usr-a'));
+  await denied('terms: viewer accepts', () => yes(look, 'notelook', 'usr-a'));
+  await denied('terms: for another shop', () => yes(shopB, 'shopb', 'usr-a'));
+  await denied('terms: under another login', () => yes(shopA, 'shopb', 'usr-a'));
+  await denied('terms: with a date of their own', () => yes(shopA, 'shopa', 'usr-a', { at: new Date(2020, 1, 1) }));
+  await denied('terms: an edition that is not a day', () => yes(shopA, 'shopa', 'usr-a', { edition: 'x' }));
+  await denied('terms: another number of the record', () => yes(shopA, 'shopa', 'usr-a', {}, 'usr-a-2027-02-28'));
+  await denied('terms: any other field', () => yes(shopA, 'shopa', 'usr-a', { note: 'x' }));
+  await ok('terms: owner accepts', () => yes(shopA, 'shopa', 'usr-a'));
+  await denied('terms: accepted twice', () => yes(shopA, 'shopa', 'usr-a'));
+  await ok('terms: the next edition', () => yes(shopA, 'shopa', 'usr-a', { edition: '2027-06-30' }));
+  await ok('terms: second login of the shop sees it', async () => { if ((await terms(shopA2)).data().login !== 'shopa') throw new Error('not seen'); });
+  await denied('terms: another shop reads', () => terms(shopB));
+  await denied('terms: cashier reads', () => terms(cash));
+  await denied('terms: a stranger without a profile asks', () => terms(anon, 'usr-x-2027-01-31'));
+  for (const [name, who] of [['owner', shopA], ['admin', admin]]) await denied(`terms: ${name} deletes`, () => deleteDoc(doc(who.db, 'agreements/usr-a-2027-01-31')));
+  await denied('terms: admin accepts for a shop', () => yes(admin, 'admin', 'usr-b'));
+  await ok('terms: admin reads all', async () => { const s = await getDocs(collection(admin.db, 'agreements')); if (s.size !== 2) throw new Error(`got ${s.size}`); });
 
   const d = new Date(), day = `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}-${d.getUTCDate()}`, fb = (who, n = 0) => `${who.uid}-${day}-${n}`;
   const say = (who, login, tenantId, extra = {}, id = fb(who)) => setDoc(doc(who.db, 'feedback', id), { id, kind: 'idea', text: 'Хочу поиск по дате', uid: who.uid, login, tenantId, at: t, ...extra });

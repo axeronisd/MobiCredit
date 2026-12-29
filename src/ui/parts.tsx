@@ -42,6 +42,8 @@ const I = {
   file: '<path d="M12 4v11M7.500 11 12 15.500 16.500 11M4 17.500V20h16v-2.500"/>',
   cal: '<rect x="4" y="5.500" width="16" height="15" rx="2"/><path d="M4 10.500h16M8.500 3.500v4M15.500 3.500v4"/>',
   copy: '<rect x="8.500" y="8.500" width="12" height="12" rx="2"/><path d="M15.500 5.500v-2h-12v12h2"/>',
+  again: '<path d="M19.500 13a7.500 7.500 0 1 1-1.700-5.800l2.200 2.300M20 4.500v5h-5"/>',
+  page: '<path d="M6 3.500h8l4.500 4.500v12.500H6Z"/><path d="M14 3.500V8h4.500M9 12.500h6M9 16h6"/>',
   trash: '<path d="M4 6.500h16M9 6.500V4h6v2.500M6 6.500 7 20.500h10l1-14M10 10.500v6M14 10.500v6"/>',
 };
 export type IconName = keyof typeof I;

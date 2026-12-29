@@ -1,10 +1,11 @@
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {documents} from './legal/build.ts';
 
 export default defineConfig(() => {
   return {
-    plugins: [react()],
+    plugins: [react(), documents(process.env)],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

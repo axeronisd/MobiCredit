@@ -4,8 +4,9 @@ import { goodPassword, hasPassword, noAnswer, realEmail, sendReset, tooOften } f
 import { auth } from '../firebase';
 import { changeOwnPassword, checkLogin, createAccount, isLegacy, isStaffRole, tenantOf, type LoginErrors, type Role } from '../accounts';
 import { Page, WidePage } from './Shell';
+import { daysBetween, type oldPages } from '../plan';
 import { Field, Ic, Note, Sheet, SheetHead, type IconName } from './parts';
-import { count, ROLE, ROLE_SHORT } from './words';
+import { count, longDate, NB, ROLE, ROLE_SHORT, time } from './words';
 
 const CAN = {
   manager: 'Оформляет, меняет и удаляет договоры, принимает платежи, заводит сотрудников.',
@@ -66,7 +67,7 @@ export function Staff({ users, me, wide, onAdd, onDelete, onPassword, onMail, on
 }
 
 // Every login of every shop: the admin outside a shop
-export function Logins({ users, me, wide, moving, onAdd, onDelete, onPassword, onMove }: UsersProps & { moving: boolean; onMove: () => void }) {
+export function Logins({ users, me, wide, pages, moving, onAdd, onDelete, onPassword, onMove }: UsersProps & { pages: ReturnType<typeof oldPages>; moving: boolean; onMove: () => void }) {
   const old = users.filter(isLegacy), admins = users.filter((u) => u.role === 'admin');
   const shops = new Map<string, UserAccount[]>();
   for (const u of users) if (u.role !== 'admin') shops.set(tenantOf(u), [...(shops.get(tenantOf(u)) ?? []), u]);
@@ -75,8 +76,15 @@ export function Logins({ users, me, wide, moving, onAdd, onDelete, onPassword, o
     ...[...shops].map(([id, a]): [string, string, UserAccount[]] => [id, a.find((u) => u.role === 'manager')?.login ?? admins.find((u) => tenantOf(u) === id)?.login ?? 'Магазин без логина', a]).sort((a, b) => a[1].localeCompare(b[1], 'ru')),
   ];
   const add = <button type="button" className={wide ? 'btn' : 'btn xl'} id="btn_add_user" onClick={onAdd}><Ic n="plus" s={22} />Новый логин</button>;
+  const when = (d: Date) => `${['сегодня', 'вчера'][daysBetween(d, new Date())] ?? longDate(d)} в${NB}${time(d)}`;
   const body = (
     <>
+      {pages.length > 0 && (
+        <section className="move" id="old_pages">
+          <h2>Старая страница ещё у {count(pages.length, 'логина', 'логинов', 'логинов')}</h2>
+          <p>{pages.map((x, i) => <React.Fragment key={x.by}>{i > 0 && ', '}<b>{x.by}</b> {!i && 'принял платёж '}{when(x.at)}</React.Fragment>)}. {pages.length > 1 ? 'У них' : 'Там'} сайт открыт с{NB}28{NB}декабря или раньше. {pages.length > 1 ? 'Пусть закроют страницу и откроют' : 'Нужно закрыть страницу и открыть'} снова.</p>
+        </section>
+      )}
       {old.length > 0 && (
         <section className="move" id="legacy_move_block">
           <h2>Старый вход ещё у {count(old.length, 'логина', 'логинов', 'логинов')}</h2>

@@ -4,6 +4,7 @@ import type { OAuthCredential, User } from 'firebase/auth';
 import { api, ApiError, inApp, isEmail, letterOpened, noAnswer, passwordGaps, sendLetter, sendLetterTo, signUp, tooOften } from '../account';
 import { typedPhone, waNumber, fullPhone } from '../contract';
 import { auth } from '../firebase';
+import { DOCS, EDITION } from '../legal';
 import { draw } from '../stack';
 import { day, plusDays, today } from '../term';
 import { serverNow, type Ways } from '../ways';
@@ -28,9 +29,8 @@ export interface JoinProps {
   onDemo: () => void;
 }
 
-// Empty until these pages are written: with public/terms.html and public/privacy.html in place put '/terms.html' and '/privacy.html' here
-const DOCS = { terms: '', privacy: '' };
-
+// What the person accepts by pressing the button above; the server writes down the edition
+const Agree = ({ act }: { act: string }) => (DOCS ? <>{act}, вы принимаете <a href={DOCS.terms} target="_blank" rel="noreferrer">условия</a> и <a href={DOCS.privacy} target="_blank" rel="noreferrer">политику данных</a>.</> : null);
 const price = (w: Ways | null) => (w ? `${som(w.price.month)}${NB}сом в${NB}месяц` : '');
 export const Site = ({ email }: { email: string }) => { const [name, host] = email.split('@'); return <b className="em">{name}{host && <><wbr />@{host}</>}</b>; };
 
@@ -136,7 +136,7 @@ function SignUp({ p, email, password, onEmail, onPassword }: { p: JoinProps; ema
       <div className="sub4">
         <div role="alert">{fail && (fail === 'off' ? <Note icon="off"><b>Нет связи, магазин не создан</b><br />Почта и пароль остались в полях. Повторите, когда появится интернет.</Note> : <Note>{fail}</Note>)}</div>
         <button className="btn xl" id="btn_join" disabled={busy}>{busy ? <><span className="spin" />Создаём…</> : used ? 'Войти с этой почтой' : fail ? 'Повторить' : 'Создать магазин'}</button>
-        {!used && DOCS.terms && DOCS.privacy && <p className="agree">Создавая магазин, вы принимаете <a href={DOCS.terms} target="_blank" rel="noreferrer">условия</a> и <a href={DOCS.privacy} target="_blank" rel="noreferrer">политику данных</a>.</p>}
+        {!used && DOCS && <p className="agree"><Agree act="Создавая магазин" /></p>}
         {used && <button type="button" className="lnk mid" id="btn_join_forgot" onClick={() => p.onForgot(email.trim())}>Забыли пароль?</button>}
       </div>
       <HaveShop onLogin={() => p.onLogin()} />
@@ -267,7 +267,7 @@ function Shop({ p, user }: { p: JoinProps; user: User }) {
     setBusy(true);
     setFail('');
     try {
-      await api('shop', { name, owner, phone: fullPhone(tel), noTrial }, user);
+      await api('shop', { name, owner, phone: fullPhone(tel), noTrial, edition: EDITION }, user);
       p.onDone(noTrial || !free);
     } catch (e: any) {
       setBusy(false);
@@ -301,11 +301,12 @@ function Shop({ p, user }: { p: JoinProps; user: User }) {
           <>
             <button className="btn xl" id="btn_old_shop" disabled={busy}>Войти в прежний магазин</button>
             <button type="button" className="btn xl quiet2" id="btn_shop_paid" disabled={busy} onClick={() => open(true)}>{busy ? 'Открываем…' : 'Открыть новый с оплатой'}</button>
+            {DOCS && <p className="agree"><Agree act="Открывая магазин" /></p>}
           </>
         ) : (
           <>
             <button className="btn xl" id="btn_open_shop" disabled={busy}>{busy ? <><span className="spin" />Открываем…</> : 'Открыть магазин'}</button>
-            <p className="agree">{free ? <>Бесплатно до{NB}{day(plusDays(today(serverNow()), free), today(serverNow()))}</> : 'Подписку выберете на следующем шаге'}</p>
+            <p className="agree">{free ? <>Бесплатно до{NB}{day(plusDays(today(serverNow()), free), today(serverNow()))}</> : 'Подписку выберете на следующем шаге'}{DOCS && '. '}<Agree act="Открывая магазин" /></p>
             {p.google && <HaveShop onLogin={toOld} />}
           </>
         )}

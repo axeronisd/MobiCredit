@@ -169,6 +169,7 @@ export function Plan(p: PlanProps) {
       <div className="trm" role="radiogroup" aria-label="На сколько">{([['year', 'Год', `${som(Math.round(ways.price.year / 12))} сом в месяц${save > 0 ? `, дешевле на${NB}${som(save)}` : ''}`], ['month', 'Месяц', 'Год можно взять потом, дни сложатся']] as [Period, string, string][]).map(([k, t, about]) => (
         <label key={k}><input type="radio" name="term" id={`plan_${k}`} value={k} checked={per === k} onChange={() => { setPer(k); setTrouble(null); }} /><span><b>{t}</b><b>{som(ways.price[k])}{NB}сом</b><small>{about}</small></span></label>
       ))}</div>
+      <p className="inc" id="plan_refund">Вернём всю сумму в{NB}первые 14{NB}дней после первой оплаты. Потом деньги за остаток срока не{NB}возвращаем.</p>
       <p className="inc">Цена за весь магазин: вы и все сотрудники. Сама подписка не продлевается, деньги без вас не спишутся.</p>
       {!wide && !longer && history}
     </>

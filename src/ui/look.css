@@ -369,8 +369,8 @@
 .stick .note{margin:0 0 12px;max-width:608px;margin-inline:auto}
 
 /* окна договора */
-.menu{display:grid;gap:4px;margin:0 -6px} .menu button,.lst button{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:8px 10px;border-radius:14px;line-height:1.3} .menu b,.lst b{font-weight:600;font-size:17px;display:block} .menu small,.lst small{color:var(--mut)} .menu .ic{color:var(--blue)} .menu .red .ic{color:var(--red)}
-@media (hover:hover){.menu button:hover,.lst button:hover{background:var(--ice)}} .menu button:active,.lst button:active{background:var(--ice2)}
+.menu{display:grid;gap:4px;margin:0 -6px} .menu button,.lst button,.lst a{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:8px 10px;border-radius:14px;line-height:1.3} .menu b,.lst b{font-weight:600;font-size:17px;display:block} .menu small,.lst small{color:var(--mut)} .menu .ic{color:var(--blue)} .menu .red .ic{color:var(--red)}
+@media (hover:hover){.menu button:hover,.lst button:hover,.lst a:hover{background:var(--ice)}} .menu button:active,.lst button:active{background:var(--ice2)}
 .cmp{width:100%;border-collapse:collapse;margin:18px 0 10px} .cmp td,.cmp tbody th{padding:7px 0;border-top:1px solid var(--line);font-size:16px} .cmp thead td{border:0} .cmp tbody th{font-weight:400;text-align:left;color:var(--mut)} .cmp tbody td{text-align:right;white-space:nowrap;padding-left:10px} .cmp .new{font-weight:700;color:var(--blue)} .cmp thead th{font-weight:600;text-align:right;padding-bottom:8px;width:27%} .cmp thead .stk{margin:0 0 6px auto}
 
 /* сотрудники, логины */
@@ -380,14 +380,14 @@
 .seg4{display:grid;grid-template-columns:repeat(4,auto);gap:6px;margin-bottom:16px} .seg4 span{justify-content:center;padding:6px 8px} .seg4~.sm{margin:10px 0 14px} .seg4+.sm{margin-top:0}
 .sheet .give{padding:4px 18px;border-radius:20px;background:var(--ice);margin:4px 0 14px} .give div{display:block;padding:12px 0} .give div+div{border-top:1px solid #d5e0fb} .give dt{font-size:15px} .sheet .give dd{text-align:left;font-size:22px;font-weight:700;letter-spacing:-.01em;overflow-wrap:anywhere;white-space:normal} .sheet .give div:first-child dd{font-size:17px;font-weight:600} .ok.lg2{width:44px;height:44px} .ok.lg2 .ic{width:24px;height:24px}
 .lcols{columns:2;column-gap:44px} .lcols .grp{break-inside:avoid} .phone .lcols{columns:1} .lcols h2{overflow-wrap:anywhere}
-.move{padding:16px 18px 18px;border-radius:20px;background:var(--ice);margin-bottom:22px} .move h2{font-size:18px;font-weight:700;letter-spacing:-.01em} .move p{margin:4px 0 14px;max-width:70ch;overflow-wrap:anywhere} .move .btn{display:inline-flex}
+.move{padding:16px 18px 18px;border-radius:20px;background:var(--ice);margin-bottom:22px} .move h2{font-size:18px;font-weight:700;letter-spacing:-.01em} .move p{margin:4px 0 14px;max-width:70ch;overflow-wrap:anywhere} .move p:last-child{margin-bottom:0} .move .btn{display:inline-flex}
 .fab{position:fixed;left:0;right:0;bottom:calc(76px + env(safe-area-inset-bottom));padding:10px 16px;background:#fff;box-shadow:0 -1px 0 var(--line);z-index:4} .fab .btn{max-width:608px;margin:0 auto} .phone.fabp main{padding-bottom:176px}
 .who3 h2{font-size:24px;font-weight:700} .rsl.who3 dl{display:grid;gap:22px;margin-top:24px} .who3 dl div{display:block;padding:0} .who3 dt{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:600;color:#fff} .who3 dd{margin:6px 0 0 32px;font-weight:400;text-align:left;color:var(--pale);line-height:1.45}
 
 /* ещё */
 .me2{min-height:146px;display:flex;flex-direction:column;padding:20px;border-radius:var(--r1);margin:4px 0 14px;--light:44% 88% at 110% 58%} .me2 h2{font-size:26px;font-weight:700;letter-spacing:-.03em;line-height:1.15;overflow-wrap:anywhere} .me2>:not(.stk){max-width:225px} .me2 .big{max-width:none;margin-top:8px} .me2 .mk{margin-top:auto;padding-top:10px;font-size:15px;line-height:1.3} .me2 .stk{position:absolute;right:-26px;top:50%;transform:translateY(-50%);z-index:-1}
 .big.mil{font-size:46px}
-.lst li+li{border-top:1px solid var(--line)} .lst button{width:calc(100% + 16px);margin:0 -8px;padding:8px 12px} .lst span{flex:1;min-width:0} .lst .ic:first-child{color:var(--blue)} .lst .ic:last-child{color:var(--mut)}
+.lst li+li{border-top:1px solid var(--line)} .lst button,.lst a{width:calc(100% + 16px);margin:0 -8px;padding:8px 12px} .lst span{flex:1;min-width:0} .lst .ic:first-child{color:var(--blue)} .lst .ic:last-child{color:var(--mut)}
 .lnk.out{color:var(--ink);margin:10px 0 0;padding:0 4px;gap:14px;font-size:17px} .out .ic{color:var(--mut)}
 
 /* помощь */

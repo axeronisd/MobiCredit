@@ -27,7 +27,7 @@ p.line{font-size:15px;text-align:center} .stick .line{color:var(--mut);margin:-2
 .after>.lnk{justify-self:center}
 
 /* «Написать администратору» в помощи */
-.talk{margin-top:26px} .toc .tk{color:var(--blue)} .toc .tk .ic{width:32px} .toc hr{border:0;border-top:1px solid var(--line);margin:10px 8px}
+.talk{margin-top:26px} .talk>.btn{margin-top:12px} .hw .talk{max-width:560px} .toc .tk{color:var(--blue)} .toc .tk .ic{width:32px} .toc hr{border:0;border-top:1px solid var(--line);margin:10px 8px}
 
 @media (max-width:330px){.mks li{flex-wrap:wrap} .mks li:has(small)>span{flex-basis:calc(100% - 40px)} .mks li:has(small) .lnk{margin-left:34px}}
 @media (max-width:1290px) and (min-width:1000px){.tbl td button:has(.nt){padding-top:7px;padding-bottom:7px}}

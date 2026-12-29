@@ -139,6 +139,16 @@ export function matches(c: ClientInstallment, term: string) {
 export const paidBeforeLog = (c: ClientInstallment) =>
   Math.max(0, paidSum(c) - (c.paymentLog ?? []).reduce((s, e) => s + (e.cancelledAt ? 0 : e.amount), 0));
 
+// Pages opened before the evening of 28.12.2026 number a payment with the time alone, newer ones add six letters. The rules that
+// come with the subscription refuse such a page in silence, so the admin has to know whose it is.
+// shortcut: judged by the last payment of a login, so of one login on two phones only the later one is seen; write the version into the payment if that happens
+export function oldPages(clients: ClientInstallment[], now: Date) {
+  const last = new Map<string, PaymentLogEntry>();
+  for (const e of clients.flatMap((c) => c.paymentLog ?? [])) if (e.by && !(e.at <= (last.get(e.by)?.at ?? ''))) last.set(e.by, e);
+  return [...last.values()].filter((e) => /^pay-\d+$/.test(e.id) && now.getTime() - Date.parse(e.at) < 7 * DAY && e.at > '2026-12-28T22:08')
+    .map((e) => ({ by: e.by!, at: new Date(e.at) })).sort((a, b) => b.at.getTime() - a.at.getTime());
+}
+
 export interface ShopTotals { deals: number; left: number; all: number; late: number; lateSum: number }
 // Sums of every shop for the admin. Contracts without a shop come under an empty key: they must not get lost.
 export function shopTotals(clients: ClientInstallment[], today: Date): Map<string, ShopTotals> {

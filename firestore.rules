@@ -144,6 +144,19 @@ service cloud.firestore {
         && request.resource.data.changedAt == request.time && request.resource.data.changedBy == me().login;
     }
 
+    // Who accepted the terms, when and which edition: {shop}-{day of the edition}. One record per shop and edition.
+    // Written by the server for a new shop and by the owner of an older one; kept as evidence, so nobody changes or deletes it.
+    // `resource == null`: the owner's page asks whether the terms have been accepted yet.
+    match /agreements/{agreementId} {
+      allow read: if isAdmin() || (hasProfile() && me().role == 'manager' && (resource == null || resource.data.tenantId == me().tenantId));
+      allow create: if hasProfile() && me().role == 'manager'
+        && request.resource.data.keys().hasOnly(['tenantId', 'uid', 'login', 'edition', 'at'])
+        && request.resource.data.edition.matches('^\\d{4}-\\d\\d-\\d\\d$')
+        && agreementId == me().tenantId + '-' + request.resource.data.edition
+        && request.resource.data.tenantId == me().tenantId && request.resource.data.uid == request.auth.uid
+        && request.resource.data.login == me().login && request.resource.data.at == request.time;
+    }
+
     // Payments for the subscription: written by the server, seen by the shop owner and the admin.
     match /billing/{billId} {
       allow read: if isAdmin() || (hasProfile() && me().role == 'manager' && resource.data.tenantId == me().tenantId);

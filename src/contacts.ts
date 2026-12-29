@@ -5,11 +5,9 @@ import { FEEDBACK_A_DAY, feedbackId, type ContactNote, type Feedback } from './n
 import type { ClientInstallment } from './types';
 
 const WAIT = 12000;
+export const inTime = <T>(answer: Promise<T>) => Promise.race([answer, new Promise<never>((_, fail) => setTimeout(() => fail(new Error('No answer')), WAIT))]);
 // A transaction even for one record: without a connection it is refused, a plain write would wait in a queue and say nothing
-const put = (name: string, id: string, data: object) => Promise.race([
-  runTransaction(db, async (tx) => { tx.set(doc(db, name, id), data, { merge: true }); }),
-  new Promise<never>((_, fail) => setTimeout(() => fail(new Error('No answer')), WAIT)),
-]);
+const put = (name: string, id: string, data: object) => inTime(runTransaction(db, async (tx) => { tx.set(doc(db, name, id), data, { merge: true }); }));
 export const refused = (e: unknown) => (e as { code?: string })?.code === 'permission-denied';
 
 // A contract that belongs to no shop has nobody to keep its marks

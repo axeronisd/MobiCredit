@@ -54,7 +54,7 @@ function phone() { // one more device: its own sign-in, its own view of the base
 await ask('GET', '/api/ways'); // starts the server's own Firebase app
 const db = getFirestore(DB);
 const read = async (path) => (await db.doc(path).get()).data();
-await Promise.all(['tenants', 'limits', 'billing', 'trials', 'logins', 'settings'].map(async (n) => Promise.all((await db.collection(n).get()).docs.map((d) => d.ref.delete()))));
+await Promise.all(['tenants', 'limits', 'billing', 'trials', 'logins', 'settings', 'agreements'].map(async (n) => Promise.all((await db.collection(n).get()).docs.map((d) => d.ref.delete()))));
 const run = Date.now();
 const newcomer = async (name, confirmed = true) => {
   const p = phone(); await web.createUserWithEmailAndPassword(p.auth, `${name}.${run}@mail.test`, 'secret-123');
@@ -94,19 +94,23 @@ let shop, tenant;
 await check('a new shop: only name, owner and phone come from the page, 3 days free', async () => {
   shop = await newcomer('first');
   for (const bad of [{ name: ' ' }, { name: 'я'.repeat(61) }, { owner: '' }, { phone: '123' }]) assert.equal((await post('/api/shop', { ...FORM, ...bad }, await shop.token())).status, 400);
-  assert.equal((await post('/api/shop', { ...FORM, role: 'admin', tenantId: 'usr-a', paidUntil: 9e15, plan: 'free', trialDays: 90 }, await shop.token())).ok, true);
+  assert.equal((await post('/api/shop', { ...FORM, role: 'admin', tenantId: 'usr-a', paidUntil: 9e15, plan: 'free', trialDays: 90, edition: '2027-01-31' }, await shop.token())).ok, true);
   const profile = await read(`users/${shop.uid}`); tenant = profile.tenantId;
   assert.deepEqual([profile.id, profile.role, profile.login], [shop.uid, 'manager', 'Мой магазин']);
   assert.notEqual(tenant, shop.uid);
   const t = await read(`tenants/${tenant}`);
   assert.deepEqual([t.plan, t.owner, t.phone, t.email], ['trial', 'Азамат', '+996700123456', shop.email]);
   assert.equal(t.openUntil.toMillis(), dayEnd(Date.now() + 3 * DAY)); // three days and the rest of the last one
+  const { at, ...terms } = await read(`agreements/${tenant}-2027-01-31`);
+  assert.deepEqual(terms, { tenantId: tenant, uid: shop.uid, login: 'Мой магазин', edition: '2027-01-31' });
+  assert.ok(Math.abs(at.toMillis() - Date.now()) < 60_000);
 });
 await check('a double press makes one shop', async () => {
-  const p = await newcomer('twice'), token = await p.token(), form = { ...FORM, name: 'Дважды', phone: '0700000001' };
+  const p = await newcomer('twice'), token = await p.token(), form = { ...FORM, name: 'Дважды', phone: '0700000001', edition: '../users/x' };
   const all = await Promise.all([1, 2, 3].map(() => post('/api/shop', form, token)));
   assert.deepEqual(all.map((r) => r.ok), [true, true, true]);
   assert.equal((await db.collection('tenants').where('name', '==', 'Дважды').get()).size, 1);
+  assert.equal((await db.collection('agreements').get()).size, 1); // not an edition: the shop is open, nothing is written about the terms
 });
 await check('free days are given once: same phone, same mailbox, account deleted and made again', async () => {
   const other = await newcomer('second');
