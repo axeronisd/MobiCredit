@@ -81,7 +81,7 @@ export function Mail({ login, onClose, onAgain, onSaid }: { login: string; onClo
     return (
       <Sheet key="done" label={title} className="form" onClose={done}>
         <SheetHead title={title} art={<span className="ok lg2" aria-hidden="true"><Ic n="check" /></span>} onClose={done} />
-        <dl className="give" id="mail_done"><div><dt>Почта</dt><dd className="s4">{g ? linked : email.trim()}</dd></div>{name && <div><dt>Логин, работает как раньше</dt><dd className="s4">{name}</dd></div>}</dl>
+        <dl className="give" id="mail_done"><div><dt>Почта</dt><dd className="s4"><Site email={g ? linked : email.trim()} /></dd></div>{name && <div><dt>Логин, работает как раньше</dt><dd className="s4">{name}</dd></div>}</dl>
         <p className="mut sm">{g ? 'Забудете пароль, войдёте через Google.' : `Нужно войти ещё раз, ${name ? `логин и${NB}пароль прежние` : 'пароль прежний'}.`}</p>
         <button type="button" className="btn xl" id="btn_mail_done" data-first onClick={done}>{g ? 'Готово' : 'Войти ещё раз'}</button>
       </Sheet>
@@ -118,7 +118,7 @@ export function Mail({ login, onClose, onAgain, onSaid }: { login: string; onClo
   if (!user || !hasPassword(user)) {
     return (
       <Sheet label="Почта для входа" className="form" onClose={onClose}>
-        <SheetHead title="Почта для входа" sub={google ?? at ?? login} onClose={onClose} />
+        <SheetHead title="Почта для входа" sub={<Site email={google ?? at ?? login} />} onClose={onClose} />
         <p className="ask" id="mail_google_only">Вы входите через Google с этой почтой. Чтобы входить и с паролем, откройте «Сменить пароль»: мы пришлём на неё письмо.</p>
         <button type="button" className="btn xl" data-first onClick={onClose}>Понятно</button>
       </Sheet>
@@ -126,7 +126,7 @@ export function Mail({ login, onClose, onAgain, onSaid }: { login: string; onClo
   }
   return (
     <Sheet key="form" label={at ? 'Сменить почту' : 'Почта для входа'} className="form" onClose={onClose} locked={!!busy}>
-      <SheetHead title={at ? 'Сменить почту' : 'Почта для входа'} sub={at ? `Сейчас ${at}` : `Логин ${login} продолжит работать`} onClose={onClose} locked={!!busy} />
+      <SheetHead title={at ? 'Сменить почту' : 'Почта для входа'} sub={at ? <>Сейчас <Site email={at} /></> : `Логин ${login} продолжит работать`} onClose={onClose} locked={!!busy} />
       <form noValidate id="form_mail" onSubmit={(e) => { e.preventDefault(); send(); }}>
         {!at && <p className="ask m4">{google ? `Уже привязан Google: ${google}. Можно добавить и почту.` : 'Забудете пароль, сами вернёте его через почту.'}</p>}
         <EmailField id="mail_new" label={at ? 'Новая почта' : 'Почта'} value={email} error={wrong.email} onValue={(v) => { setEmail(v); setWrong({ ...wrong, email: '' }); }} />

@@ -107,7 +107,7 @@ export function Shops({ shops, wide, today, onShop, onAll, onTerm, onSettings }:
                 <tr key={s.id}>
                   <td><button type="button" id={`shop_${s.id || 'none'}`} onClick={() => open(s)}><Paid s={s} size={0.86} /><span className="who">{s.name}{s.note && <small className="mut"> {s.note}</small>}</span></button></td>
                   <td className="num">{s.deals || 'нет'}</td>
-                  <td>{fresh ? openedOn(s, today) : s.late ? <><b className="red">{people(s.late)}</b>, {som(s.lateSum)} сом</> : 'нет'}</td>
+                  <td>{fresh ? openedOn(s, today) : s.late ? <><b className="red">{people(s.late)}</b>, {som(s.lateSum)}{NB}сом</> : 'нет'}</td>
                   <td className="ab">{s.term ? <button type="button" className={`lnk ${hot(s)}`} id={`shop_term_${s.id}`} onClick={() => onTerm(s.id)} aria-label={`Изменить срок: ${s.name}, ${state(s, today)}`}>{cap(state(s, today))}</button> : cap(state(s, today))}</td>
                   <td className={fresh ? 'num ab' : 'num'}>{fresh ? s.tenant!.phone && <Write s={s} className="lnk">{fullPhone(s.tenant!.phone)}</Write> : <b>{som(s.left)}</b>}</td>
                 </tr>

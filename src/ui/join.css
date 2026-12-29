@@ -32,4 +32,4 @@
 }
 .enter .hint,.agree,.tx4{text-wrap:pretty}
 /* окна «Почта для входа» */
-.sheet .m4{margin:0 0 14px} .sheet .adr+.m4{margin-top:8px} .sheet .ask.m4{font-size:16px;color:var(--mut)} .sheet .hint.m4{color:var(--mut);font-size:15px} .sheet .give .s4{font-size:18px;overflow-wrap:anywhere} .sheet .gb{margin-top:0} .g10{margin-top:10px}
+.sheet .m4{margin:0 0 14px} .sheet .adr+.m4{margin-top:8px} .sheet .ask.m4{font-size:16px;color:var(--mut)} .sheet .hint.m4{color:var(--mut);font-size:15px} .sheet .give .s4{font-size:18px;overflow-wrap:anywhere} .sheet header .em{font-weight:500;overflow-wrap:anywhere} .sheet .gb{margin-top:0} .g10{margin-top:10px}

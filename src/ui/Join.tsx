@@ -32,7 +32,7 @@ export interface JoinProps {
 const DOCS = { terms: '', privacy: '' };
 
 const price = (w: Ways | null) => (w ? `${som(w.price.month)}${NB}сом в${NB}месяц` : '');
-export const Site = ({ email }: { email: string }) => { const [name, host] = email.split('@'); return <b>{name}<wbr />@{host}</b>; };
+export const Site = ({ email }: { email: string }) => { const [name, host] = email.split('@'); return <b className="em">{name}{host && <><wbr />@{host}</>}</b>; };
 
 // Three layers are the three steps: sign-in, the letter, the shop
 function Frame({ p, step, set, su, onBack, onSubmit, children }: { p: JoinProps; step: number; set?: boolean; su?: boolean; onBack: () => void; onSubmit: () => void; children: React.ReactNode }) {
