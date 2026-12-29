@@ -10,7 +10,7 @@
 .or{display:flex;align-items:center;gap:12px;color:var(--mut);font-size:15px;margin:10px 0 6px} .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 .ingo{justify-self:start!important;padding:0;gap:10px;margin:-4px 0 6px!important}
 .rules{display:flex;flex-wrap:wrap;gap:2px 16px;margin:8px 0 10px;color:var(--mut);font-size:15px} .rules li{display:flex;align-items:center;gap:5px} .rules .ic{color:#a9b3cb;stroke-width:2.6} .rules .yes,.rules .yes .ic{color:var(--ok)}
-.agree{color:var(--mut);font-size:14px;line-height:1.35;margin-top:10px;text-align:center}
+.agree{color:var(--mut);font-size:14px;line-height:1.35;margin-top:10px;text-align:center} .agree a{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
 .sub4{display:grid;margin-top:10px} .rules+.sub4{margin-top:0} .sub4 .btn+.btn{margin-top:10px} .sub4 .note{margin:0 0 12px}
 .auth .f+.btn,.auth .f+div+.btn{margin-top:14px} .login .f+.btn,.login .f+div+.btn{margin-top:14px}
 .quiet.one{justify-content:center;gap:8px;align-items:center;margin-top:10px} .quiet.one span{color:var(--mut)} .quiet.one .lnk{color:var(--blue);font-weight:600}

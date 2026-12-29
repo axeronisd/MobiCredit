@@ -28,6 +28,9 @@ export interface JoinProps {
   onDemo: () => void;
 }
 
+// Empty until these pages are written: with public/terms.html and public/privacy.html in place put '/terms.html' and '/privacy.html' here
+const DOCS = { terms: '', privacy: '' };
+
 const price = (w: Ways | null) => (w ? `${som(w.price.month)}${NB}сом в${NB}месяц` : '');
 const Site = ({ email }: { email: string }) => { const [name, host] = email.split('@'); return <b>{name}<wbr />@{host}</b>; };
 
@@ -133,6 +136,7 @@ function SignUp({ p, email, password, onEmail, onPassword }: { p: JoinProps; ema
       <div className="sub4">
         <div role="alert">{fail && (fail === 'off' ? <Note icon="off"><b>Нет связи, магазин не создан</b><br />Почта и пароль остались в полях. Повторите, когда появится интернет.</Note> : <Note>{fail}</Note>)}</div>
         <button className="btn xl" id="btn_join" disabled={busy}>{busy ? <><span className="spin" />Создаём…</> : used ? 'Войти с этой почтой' : fail ? 'Повторить' : 'Создать магазин'}</button>
+        {!used && DOCS.terms && DOCS.privacy && <p className="agree">Создавая магазин, вы принимаете <a href={DOCS.terms} target="_blank" rel="noreferrer">условия</a> и <a href={DOCS.privacy} target="_blank" rel="noreferrer">политику данных</a>.</p>}
         {used && <button type="button" className="lnk mid" id="btn_join_forgot" onClick={() => p.onForgot(email.trim())}>Забыли пароль?</button>}
       </div>
       <HaveShop onLogin={() => p.onLogin()} />
