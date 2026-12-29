@@ -2,8 +2,8 @@
 // Run: npm run test:rules
 import assert from 'node:assert/strict';
 
-Object.assign(process.env, { FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080', FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099', FIREBASE_SERVICE_ACCOUNT: '{"project_id":"demo-mobicredit"}' });
-const SITE = 'https://shop.test', AUTH = 'http://127.0.0.1:9099';
+Object.assign(process.env, { FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080', FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099', FIREBASE_SERVICE_ACCOUNT: '{"project_id":"demo-mobicredit"}' });
+const SITE = 'https://shop.test', AUTH = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`;
 globalThis.location = { origin: SITE };
 const { default: server } = await import('../api/index.ts');
 const me = await import('../src/account.ts');

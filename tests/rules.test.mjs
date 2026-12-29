@@ -8,7 +8,7 @@ import {
 
 const PROJECT = 'demo-mobicredit';
 const DB = 'ai-studio-7a4b6ab8-6410-4a10-b272-2d6641cbe84f';
-const REST = `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/${DB}/documents`;
+const REST = `http://${process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080'}/v1/projects/${PROJECT}/databases/${DB}/documents`;
 
 // Seeding bypasses the rules ("Bearer owner" works only on the emulator).
 const val = (x) => typeof x === 'string' ? { stringValue: x }
@@ -29,9 +29,9 @@ let appNo = 0;
 async function session(email) {
   const app = initializeApp({ projectId: PROJECT, apiKey: 'demo-key', authDomain: 'demo.local' }, `s${appNo++}`);
   const auth = getAuth(app);
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectAuthEmulator(auth, `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099'}`, { disableWarnings: true });
   const db = getFirestore(app, DB);
-  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectFirestoreEmulator(db, '127.0.0.1', Number((process.env.FIRESTORE_EMULATOR_HOST ?? ':8080').split(':')[1]));
   const uid = email ? (await createUserWithEmailAndPassword(auth, email, 'secret123')).user.uid : null;
   return { db, uid };
 }

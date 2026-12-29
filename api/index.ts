@@ -91,7 +91,7 @@ const words = (raw: unknown) => String(raw ?? '').replace(/[\p{C}\s]+/gu, ' ').t
 
 async function createShop(request: Request, body: any) {
   const who = await person(request);
-  const { auth, db } = admin();
+  const { db } = admin();
   const profile = db.doc(`users/${who.uid}`);
   if ((await profile.get()).exists) return json({ ok: true }); // a second press, or a person who already has a shop
   const { open, trialDays } = await settings();
@@ -100,17 +100,21 @@ async function createShop(request: Request, body: any) {
   const name = words(body.name), owner = words(body.owner), phone = normalizePhone(body.phone);
   if (name.length < 2 || name.length > 60) throw new Say(400, 'Напишите название магазина, от 2 до 60 знаков.', { field: 'name' });
   if (owner.length < 2 || owner.length > 60) throw new Say(400, 'Напишите, как вас зовут.', { field: 'owner' });
-  await take(`shop-ip:${ipOf(request)}`, 30, DAY, 'С этого адреса сегодня создано слишком много магазинов. Попробуйте завтра.');
-  await take('shop-all', 300, DAY, 'Сегодня регистрация больше не принимается. Попробуйте завтра.');
-  // Free days are given once: the same mailbox or the same phone does not get them again
+  // Free days are given once: the same mailbox or the same phone does not get them again.
+  // Looked at before the limits, or one person repeating refused requests would close registration for everybody.
   const marks = [`mail:${mailbox(who.email)}`, `phone:${phone}`].map((m) => db.doc(`trials/${hash(m)}`));
+  const given = (used: { exists: boolean }[]) => { if (body.noTrial !== true && used.some((m) => m.exists)) throw new Say(409, 'Бесплатные дни на эту почту или этот телефон уже были.', { used: used[1].exists ? 'phone' : 'email' }); };
+  given(await db.getAll(...marks));
+  await take(`shop-mail:${mailbox(who.email)}`, 5, DAY, 'С этой почты сегодня создано слишком много магазинов. Попробуйте завтра.');
+  await take(`shop-ip:${ipOf(request)}`, 100, DAY, 'С этого адреса сегодня создано слишком много магазинов. Попробуйте завтра.');
+  await take('shop-all', 300, DAY, 'Сегодня регистрация больше не принимается. Попробуйте завтра.');
   // Not the person's own id: contracts of a shop the admin closed must not come back to its owner through a new sign-up
   const tenantId = `shop-${randomUUID()}`, now = Date.now();
   await db.runTransaction(async (tx) => {
     const [mine, ...used] = await tx.getAll(profile, ...marks);
     if (mine.exists) return;
+    given(used);
     const again = used.some((m) => m.exists);
-    if (again && body.noTrial !== true) throw new Say(409, 'Бесплатные дни на эту почту или этот телефон уже были.', { used: used[1].exists ? 'phone' : 'email' });
     const until = Timestamp.fromMillis(again || !trialDays ? now : dayEnd(now + trialDays * DAY));
     marks.forEach((m, i) => used[i].exists || tx.create(m, { tenantId, at: Timestamp.fromMillis(now) }));
     tx.create(profile, { id: who.uid, login: name, role: 'manager', tenantId, createdAt: new Date(now + 6 * HOUR).toISOString().slice(0, 10).split('-').reverse().join('.') });
@@ -127,7 +131,7 @@ async function keepLogin(request: Request) {
   const email = (await auth.getUser(uid)).email ?? '';
   if (!email.endsWith(HIDDEN)) return json({ ok: true }); // already a real one
   const ref = db.doc(`logins/${hash(email)}`), owner = (await ref.get()).data()?.uid;
-  if (owner && owner !== uid && await auth.getUser(owner).catch(() => null)) throw new Say(409, 'К этому логину уже привязана другая почта. Напишите администратору.');
+  if (owner && owner !== uid && await auth.getUser(owner).catch((e) => { if (e.code === 'auth/user-not-found') return null; throw e; })) throw new Say(409, 'К этому логину уже привязана другая почта. Напишите администратору.');
   await ref.set({ uid });
   return json({ ok: true });
 }
@@ -137,7 +141,11 @@ async function passwordFits(email: string, password: string, origin: string) {
   const r = await fetch(`${IDENTITY}/v1/accounts:signInWithPassword?key=${liveConfig.apiKey}`, {
     method: 'POST', headers: { 'content-type': 'application/json', referer: `${origin}/` }, body: JSON.stringify({ email, password, returnSecureToken: false }),
   });
-  return r.ok;
+  if (r.ok) return true;
+  const why = String((await r.json().catch(() => null))?.error?.message ?? r.status);
+  if (/^(INVALID_|EMAIL_NOT_FOUND|USER_DISABLED)/.test(why)) return false;
+  console.error('Password check failed:', why); // Google's own limit or trouble: do not call a right password wrong
+  throw new Say(503, 'Вход по логину сейчас не отвечает. Попробуйте через несколько минут или войдите по почте.');
 }
 async function oldLogin(request: Request, url: URL, body: any) {
   const wrong = new Say(401, 'Неверный логин или пароль.');
@@ -146,9 +154,9 @@ async function oldLogin(request: Request, url: URL, body: any) {
   const { auth, db } = admin();
   const uid = (await db.doc(`logins/${hash(email)}`).get()).data()?.uid;
   if (!uid) throw wrong;
-  const often = 'Слишком много попыток. Подождите час или войдите по почте.';
+  const often = 'Слишком много попыток. Войдите по почте или попробуйте позже.';
   await take(`login:${uid}:${ipOf(request)}`, 20, HOUR, often);
-  await take(`login:${uid}`, 200, HOUR, often);
+  await take(`login:${uid}`, 100, DAY, often); // from any addresses: a four digit password must not be found by trying
   const now = (await auth.getUser(uid).catch(() => { throw wrong; })).email;
   // Passwords set by the site have a prefix (src/firebase.ts, authPassword), those set from the letter do not
   if (!now || !(await passwordFits(now, `mc-${password}`, url.origin) || await passwordFits(now, password, url.origin))) throw wrong;
@@ -157,7 +165,8 @@ async function oldLogin(request: Request, url: URL, body: any) {
 
 // ---- subscription. A shop without a tenants document is free forever: every shop opened before the subscription.
 // Finik: https://www.finik.kg/en/documentation/web-sdk/
-const FINIK_HOST = env.FINIK_BETA ? 'beta.api.acquiring.averspay.kg' : 'api.acquiring.averspay.kg';
+const BETA = !!env.FINIK_BETA && env.VERCEL_ENV !== 'production'; // the live site must never trust the test key
+const FINIK_HOST = BETA ? 'beta.api.acquiring.averspay.kg' : 'api.acquiring.averspay.kg';
 const FINIK_KEYS = {
   live: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuF/PUmhMPPidcMxhZBPbBSGJoSphmCI+h6ru8fG8guAlcPMVlhs+ThTjw2LHABvciwtpj51ebJ4EqhlySPyThqSfXI6Jp5dPGJNDguxfocohaz98wvT+WAF86DEglZ8dEsfoumojFUy5sTOBdHEug94B4BbrJvjmBa1YIx9Azse4HFlWhzZoYPgyQpArhokeHOHIN2QFzJqeriANO+wVaUMta2AhRVZHbfyJ36XPhGO6A5FYQWgjzkI65cxZs5LaNFmRx6pjnhjIeVKKgF994OoYCzhuR9QmWkPl7tL4Kd68qa/xHLz0Psnuhm0CStWOYUu3J7ZpzRK8GoEXRcr8tQIDAQAB',
   beta: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwlrlKz/8gLWd1ARWGA/8o3a3Qy8G+hPifyqiPosiTY6nCHovANMIJXk6DH4qAqqZeLu8pLGxudkPbv8dSyG7F9PZEAryMPzjoB/9P/F6g0W46K/FHDtwTM3YIVvstbEbL19m8yddv/xCT9JPPJTbLsSTVZq5zCqvKzpupwlGS3Q3oPyLAYe+ZUn4Bx2J1WQrBu3b08fNaR3E8pAkCK27JqFnP0eFfa817VCtyVKcFHb5ij/D0eUP519Qr/pgn+gsoG63W4pPHN/pKwQUUiAyuLSHqL5S2yu1dffyMcMVi9E/Q2HCTcez5OvOllgOtkNYHSv9pnrMRuws3u87+hNTZwIDAQAB',
@@ -202,7 +211,7 @@ async function finik(request: Request, url: URL) {
   let body: any;
   try { body = JSON.parse(raw); } catch { return json({ error: 'bad body' }, 400); }
   const headers = Object.fromEntries(request.headers);
-  if (!finikSigned(finikText(url.pathname, url.host, headers, body), headers.signature ?? '', finikKey(!!env.FINIK_BETA))) return json({ error: 'bad signature' }, 401);
+  if (!finikSigned(finikText(url.pathname, url.host, headers, body), headers.signature ?? '', finikKey(BETA))) return json({ error: 'bad signature' }, 401);
   // The signature proves that Finik sent it, not that the money came to us
   if (!env.FINIK_ACCOUNT_ID || body.data?.accountId !== env.FINIK_ACCOUNT_ID) {
     console.error('Finik: a payment to another account');
@@ -210,7 +219,7 @@ async function finik(request: Request, url: URL) {
   }
   if (String(body.status).toLowerCase() !== 'succeeded') return json({ ok: true });
   const result = await settle(body);
-  if (result !== 'paid' && result !== 'repeat') console.error('Finik payment', result);
+  if (result !== 'paid' && result !== 'repeat') console.error('Finik payment', result); // the money came, somebody has to look
   return result === 'unknown' ? json({ error: 'unknown payment' }, 404) : json({ ok: true });
 }
 
@@ -222,7 +231,11 @@ export async function settle(body: any) {
     const ref = db.doc(`billing/${id}`);
     const bill = (await tx.get(ref)).data();
     if (!bill) return 'unknown';
-    if (bill.status === 'paid') return 'repeat';
+    if (bill.status === 'paid') {
+      if (bill.finik === String(body.transactionId ?? '')) return 'repeat';
+      tx.update(ref, { paidAgain: String(body.transactionId ?? '') });
+      return 'paid-twice';
+    }
     if (Number(body.amount) !== bill.som) {
       tx.update(ref, { status: 'wrong-sum', got: Number(body.amount) || 0 });
       return 'wrong-sum';
@@ -232,16 +245,19 @@ export async function settle(body: any) {
     const paidUntil = dayEnd(Math.max(Date.now(), was?.paidUntil?.toMillis() ?? 0) + PLANS[bill.period as keyof typeof PLANS].time);
     tx.update(ref, { status: 'paid', paidAt: Timestamp.now(), finik: String(body.transactionId ?? '') });
     // Free forever, given by the admin meanwhile, stays free
-    tx.set(tenant, { plan: was?.plan === 'free' ? 'free' : 'paid', paidUntil: Timestamp.fromMillis(paidUntil), openUntil: Timestamp.fromMillis(paidUntil + graceDays * DAY) }, { merge: true });
+    tx.set(tenant, { plan: !was || was.plan === 'free' ? 'free' : 'paid', paidUntil: Timestamp.fromMillis(paidUntil), openUntil: Timestamp.fromMillis(paidUntil + graceDays * DAY) }, { merge: true });
     return 'paid';
   });
 }
 
+let ways: { till: number; open: boolean; trialDays: number } | undefined;
 async function route(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const what = `${request.method} ${url.pathname.replace(/\/$/, '')}`;
   if (what === 'GET /api/ways') {
-    const { open, trialDays } = await settings();
+    // Asked by every visitor without signing in, so the base is read at most once a minute
+    if (!ways || ways.till < Date.now()) ways = { till: Date.now() + 60_000, ...await settings() };
+    const { open, trialDays } = ways;
     return json({ open, trialDays, pay: canPay(), price: { month: PLANS.month.som, year: PLANS.year.som } });
   }
   if (what === 'POST /api/finik') return finik(request, url);

@@ -1,12 +1,12 @@
 // Server part (api/index.ts) on the local Firebase emulators. Finik is played by this file.
 // Run: npm run test:rules
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, createSign, createPublicKey } from 'node:crypto';
+import { generateKeyPairSync, createSign, createPublicKey, createHash } from 'node:crypto';
 
 const shopKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const pem = (k, type) => k.export({ type, format: 'pem' });
 Object.assign(process.env, {
-  FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080', FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099',
+  FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080', FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099',
   FIREBASE_SERVICE_ACCOUNT: '{"project_id":"demo-mobicredit"}',
   FINIK_API_KEY: 'f-key', FINIK_ACCOUNT_ID: 'our-account', FINIK_PRIVATE_KEY: pem(shopKeys.privateKey, 'pkcs8').replace(/\n/g, '\\n'),
 });
@@ -47,8 +47,8 @@ const post = async (path, body, token, headers = {}) => { const r = await ask('P
 let apps = 0;
 function phone() { // one more device: its own sign-in, its own view of the base
   const app = initializeApp({ projectId: 'demo-mobicredit', apiKey: 'demo-key', authDomain: 'demo.local' }, `api-${apps++}`);
-  const auth = web.getAuth(app); web.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-  const base = store.getFirestore(app, DB); store.connectFirestoreEmulator(base, '127.0.0.1', 8080);
+  const auth = web.getAuth(app); web.connectAuthEmulator(auth, `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099'}`, { disableWarnings: true });
+  const base = store.getFirestore(app, DB); store.connectFirestoreEmulator(base, '127.0.0.1', Number((process.env.FIRESTORE_EMULATOR_HOST ?? ':8080').split(':')[1]));
   return { auth, base, token: () => auth.currentUser.getIdToken(true) };
 }
 await ask('GET', '/api/ways'); // starts the server's own Firebase app
@@ -61,6 +61,7 @@ const newcomer = async (name, confirmed = true) => {
   if (confirmed) await getAuth().updateUser(p.auth.currentUser.uid, { emailVerified: true });
   return Object.assign(p, { uid: p.auth.currentUser.uid, email: `${name}.${run}@mail.test` });
 };
+const denied = (p) => assert.rejects(p, { code: 'permission-denied' });
 const FORM = { name: '  Мой   магазин ', owner: 'Азамат', phone: '0700 123 456' };
 
 // ---- registration
@@ -69,7 +70,10 @@ await check('closed until the admin opens it in the base', async () => {
   assert.equal((await (await ask('GET', '/api/ways')).json()).open, false);
   assert.deepEqual(await post('/api/shop', FORM, await p.token()), { status: 503, error: 'Регистрация пока закрыта.' });
   await db.doc('settings/signup').set({ open: true, trialDays: 3, graceDays: 3 });
-  assert.deepEqual(await (await ask('GET', '/api/ways')).json(), { open: true, trialDays: 3, pay: true, price: { month: 990, year: 9900 } });
+  const ways = async () => (await ask('GET', '/api/ways')).json(), now = Date.now;
+  assert.equal((await ways()).open, false); // the base is read once a minute, not for every visitor
+  Date.now = () => now() + 61_000;
+  try { assert.deepEqual(await ways(), { open: true, trialDays: 3, pay: true, price: { month: 990, year: 9900 } }); } finally { Date.now = now; }
 });
 await check('a term ends at midnight in Bishkek', () => {
   const at = (s) => new Date(dayEnd(Date.parse(s))).toISOString();
@@ -113,6 +117,22 @@ await check('free days are given once: same phone, same mailbox, account deleted
   assert.deepEqual([r.status, r.used], [409, 'email']);
   shop = back; await db.doc(`users/${shop.uid}`).set({ id: shop.uid, login: 'Мой магазин', role: 'manager', tenantId: tenant, createdAt: '29.12.2026' });
 });
+await check('one person cannot close registration for everybody', async () => {
+  const noisy = await newcomer('noisy'), token = await noisy.token(), from = (n) => ({ 'x-forwarded-for': `10.9.0.${n % 10}` });
+  const many = await Promise.all(Array.from({ length: 60 }, (_, i) => post('/api/shop', FORM, token, from(i))));
+  assert.deepEqual([...new Set(many.map((r) => r.status))], [409]);
+  assert.equal(await read(`limits/${createHash('sha256').update('shop-ip:10.9.0.1').digest('hex').slice(0, 40)}`), undefined);
+});
+await check('a pass taken before the email was confirmed does not open the shop', async () => {
+  const thief = await newcomer('victim', false); await thief.token();
+  await getAuth().updateUser(thief.uid, { emailVerified: true }); // the real owner came through Google and got the same account
+  const old = await thief.auth.currentUser.getIdTokenResult(); assert.equal(old.claims.email_verified, false);
+  const id = `shop-${run}-v`; await db.doc(`users/${thief.uid}`).set({ id: thief.uid, login: 'Жертва', role: 'manager', tenantId: id, createdAt: '29.12.2026' });
+  const contracts = () => store.getDocs(store.query(store.collection(thief.base, 'clients'), store.where('tenantId', '==', id)));
+  await denied(contracts());
+  await denied(store.setDoc(store.doc(thief.base, 'users', `spy${run}`), { id: `spy${run}`, login: 'spy', role: 'cashier', tenantId: id, createdAt: '29.12.2026' }));
+  await thief.token(); await contracts(); // the same account with a fresh pass works
+});
 await check('refused: no confirmed email, a hidden address, nobody, another site', async () => {
   const p = await newcomer('unconfirmed', false);
   assert.equal((await post('/api/shop', { ...FORM, phone: '0700000002' }, await p.token())).status, 403);
@@ -155,10 +175,17 @@ await check('a taken login cannot be claimed by another account', async () => {
   await db.doc(`users/${p.auth.currentUser.uid}`).set({ id: p.auth.currentUser.uid, login: 'x', role: 'viewer', tenantId: 'usr-x', createdAt: '01.01.2026' });
   assert.equal((await post('/api/keep-login', {}, await p.token())).status, 409);
 });
+await check('trouble at Google is not called a wrong password', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (input, init) => String(input?.url ?? input).includes('signInWithPassword') ? new Response('{"error":{"message":"TOO_MANY_ATTEMPTS_TRY_LATER : later"}}', { status: 400 }) : real(input, init);
+  try { assert.equal((await quiet(() => post('/api/login', { email: hidden, password: 'from-letter' }, undefined, { 'x-forwarded-for': '10.0.0.6' }))).status, 503); } finally { globalThis.fetch = real; }
+});
 await check('password guessing through the server is limited', async () => {
   const many = []; for (let i = 0; i < 25; i++) many.push((await post('/api/login', { email: hidden, password: `x${i}` }, undefined, { 'x-forwarded-for': '10.0.0.7' })).status);
   assert.ok(many.includes(429) && many.at(-1) === 429);
   assert.ok((await post('/api/login', { email: hidden, password: 'from-letter' }, undefined, { 'x-forwarded-for': '10.0.0.8' })).token); // the owner on another address still gets in
+  for (let i = 0; i < 100; i++) many.push((await post('/api/login', { email: hidden, password: `y${i}` }, undefined, { 'x-forwarded-for': `10.1.0.${i % 20}` })).status);
+  assert.equal(many.filter((s) => s === 401).length <= 100, true); assert.equal(many.at(-1), 429); // a hundred a day from all addresses together
 });
 
 // ---- subscription
@@ -200,6 +227,8 @@ await check('finik: counted once, days add up, 3 spare days, wrong sum and unkno
   assert.deepEqual(twice.sort(), ['paid', 'repeat']);
   assert.deepEqual(await until(), ['paid', 31, 3]); // the free days were left, a month is added after them
   assert.equal(await say(bill.PaymentId, 990), 'repeat');
+  assert.equal(await quiet(() => settle({ status: 'succeeded', amount: 990, fields: { paymentId: bill.PaymentId }, transactionId: 't2' })), 'paid-twice'); assert.deepEqual(await until(), ['paid', 31, 3]);
+  assert.equal((await read(`billing/${bill.PaymentId}`)).paidAgain, 't2');
   await post('/api/pay', { period: 'year' }, await shop.token()); const second = JSON.parse(calls.at(-1).init.body).PaymentId;
   assert.equal(await say(second, 990), 'wrong-sum'); assert.deepEqual(await until(), ['paid', 31, 3]);
   assert.equal(await say('00000000-0000-0000-0000-000000000000', 990), 'unknown');
@@ -208,7 +237,6 @@ await check('finik: counted once, days add up, 3 spare days, wrong sum and unkno
 });
 
 // ---- rules for the new documents
-const denied = (p) => assert.rejects(p, { code: 'permission-denied' });
 const contract = (id, tenantId) => ({ id, tenantId, firstName: 'А', lastName: 'Б', inn: '1', phoneModel: 'М', imei: '1', phonePrice: 1000, markupPercent: 0, totalRemaining: 1000, payments: [] });
 const boss = await newcomer('boss'); await db.doc(`users/${boss.uid}`).set({ id: boss.uid, login: 'boss', role: 'admin', tenantId: boss.uid, createdAt: '01.01.2026' });
 const other = await db.collection('tenants').where('name', '==', 'Дважды').get().then((s) => s.docs[0].id);
@@ -233,7 +261,7 @@ await check('rules: a person without a shop sees and writes nothing', async () =
 });
 await check('rules: when the time is over contracts stay open, new contracts and payments do not', async () => {
   const at = (id) => store.doc(shop.base, 'clients', id), id = `api-${run}`;
-  const pay = (c, n) => ({ ...c, totalRemaining: c.totalRemaining - n, paymentLog: [...(c.paymentLog ?? []), { id: `p${n}`, at: '', amount: n, by: 'x', remainingAfter: c.totalRemaining - n, scheduleAfter: '', before: { totalRemaining: c.totalRemaining, payments: [] } }] });
+  const pay = (c, n) => ({ ...c, totalRemaining: c.totalRemaining - n, paymentLog: [...(c.paymentLog ?? []), { id: `p${n}`, at: '', amount: n, by: 'Мой магазин', remainingAfter: c.totalRemaining - n, scheduleAfter: '', before: { totalRemaining: c.totalRemaining, payments: [] } }] });
   const close = (plan, ms) => db.doc(`tenants/${tenant}`).update({ plan, openUntil: Timestamp.fromMillis(Date.now() + ms), paidUntil: Timestamp.fromMillis(Date.now() + ms) });
   await close('paid', 60_000);
   await store.setDoc(at(id), contract(id, tenant));
@@ -242,7 +270,7 @@ await check('rules: when the time is over contracts stay open, new contracts and
   await denied(store.setDoc(at(`${id}-2`), contract(`${id}-2`, tenant)));
   await denied(store.setDoc(at(id), pay(one, 50)));
   assert.equal((await store.getDoc(at(id))).data().totalRemaining, 900);
-  await store.setDoc(at(id), { ...one, totalRemaining: 1000, paymentLog: [{ ...one.paymentLog[0], cancelledAt: 'now', cancelledBy: 'x' }] }); // a mistake can still be cancelled
+  await store.setDoc(at(id), { ...one, totalRemaining: 1000, paymentLog: [{ ...one.paymentLog[0], cancelledAt: 'now', cancelledBy: 'Мой магазин' }] }); // a mistake can still be cancelled
   await close('free', -1000); await store.setDoc(at(`${id}-2`), contract(`${id}-2`, tenant)); // free forever never ends
   await store.deleteDoc(at(id)); await store.deleteDoc(at(`${id}-2`));
   const mine = (x) => store.doc(old.base, 'clients', x); await store.setDoc(mine(`${id}-3`), contract(`${id}-3`, old.uid)); await store.deleteDoc(mine(`${id}-3`)); // a shop from before the subscription

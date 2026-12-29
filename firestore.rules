@@ -35,9 +35,12 @@ service cloud.firestore {
 
     // Who is asking: a signed-in Firebase Auth user with a profile users/{uid}.
     // No profile (deleted user) = no access at all.
+    // The owner of a shop that registered itself needs a confirmed email in the pass: somebody could have taken this address
+    // earlier with their own password, and that old pass must not open the shop.
     function hasProfile() {
       return request.auth != null
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && (request.auth.token.email_verified == true || me().role != 'manager' || !me().tenantId.matches('^shop-.*'));
     }
 
     function me() {
