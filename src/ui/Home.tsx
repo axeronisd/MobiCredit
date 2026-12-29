@@ -7,7 +7,7 @@ import { Bars, MonthHead } from './Cash';
 import { EmptyPhone, EmptyWide } from './Shell';
 import { NoteLine } from './Remind';
 import { Ic, Mark, Mini, Notes, OkDot, Sheet, SheetHead, StackView, type IconName } from './parts';
-import { count, daysWord, fullName, longDate, NB, pays, people, shortDate, som, WEEKDAY } from './words';
+import { count, daysWord, fullName, longDate, pays, people, shortDate, som, WEEKDAY } from './words';
 
 export const GROUPS: [GroupKey, string, string][] = [['late', 'Просрочка', 'Вся просрочка'], ['today', 'Платят сегодня', 'Все, кто платит сегодня'], ['week', 'Ближайшие дни', 'Все ближайшие дни']];
 

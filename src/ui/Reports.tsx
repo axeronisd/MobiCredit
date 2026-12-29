@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { ClientInstallment } from '../types';
+import type { Report } from '../files';
 import { contractStatus } from '../report';
 import { countsOf, writtenIn } from '../analytics';
 import { wholeTime, type Period, type Range } from '../period';
@@ -9,7 +10,6 @@ import { PeriodSheet, periodText } from './Period';
 import { Ic, Note, OkDot } from './parts';
 import { deals, NB, pays, som } from './words';
 
-export type Report = 'contracts' | 'debtors' | 'schedule' | 'payments';
 export interface ReportsProps {
   clients: ClientInstallment[]; // the whole shop: payments are taken by their own day
   book: ClientInstallment[]; // contracts signed in the period

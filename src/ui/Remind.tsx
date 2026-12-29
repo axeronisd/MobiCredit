@@ -1,12 +1,11 @@
 import React, { createContext, useContext, useState } from 'react';
 import type { ClientInstallment, PaymentLogEntry } from '../types';
-import { contractStatus, fmt, parseDot } from '../report';
+import { contractStatus } from '../report';
 import { dueWithin, phonesOf, reminderText, waNumber } from '../contract';
 import { nearDay, noteState, receiptText, type ContactNote } from '../notes';
 import { daysBetween, owedNow } from '../plan';
 import { dayPlus } from '../period';
-import { refused } from '../contacts';
-import { Field, Ic, Mini, Note, Options, Sheet, SheetHead } from './parts';
+import { Ic, Mini, Note, Options, Sheet, SheetHead } from './parts';
 import { deals, fullName, longDate, NB, shortDate, som, time, waLink } from './words';
 import './remind.css';
 
@@ -28,9 +27,9 @@ export const useContact = () => useContext(ContactCtx);
 
 export const waPhones = (c: ClientInstallment) => phonesOf(c.phone).filter((p) => waNumber(p));
 const ago = (d: Date, today: Date) => nearDay(d, today) ?? longDate(d);
-const onDay = (d: Date, today: Date) => { const n = daysBetween(today, d); return n < 0 ? `было ${ago(d, today)}` : n === 0 ? 'на сегодня' : n === 1 ? 'на завтра' : longDate(d); };
+export const onDay = (d: Date, today: Date) => { const n = daysBetween(today, d); return n < 0 ? `было ${ago(d, today)}` : n === 0 ? 'на сегодня' : n === 1 ? 'на завтра' : longDate(d); };
 const isLate = (c: ClientInstallment, today: Date) => contractStatus(c, today).overdueCount > 0;
-const canMark = (x: Contact, c: ClientInstallment) => !!x.notes && x.canWrite && !!c.tenantId;
+export const canMark = (x: Contact, c: ClientInstallment) => !!x.notes && x.canWrite && !!c.tenantId;
 
 // The line under a name in the lists
 export function NoteLine({ c, show = 'note' }: { c: ClientInstallment; show?: 'note' | 'deals' | 'both' }) {
@@ -88,51 +87,6 @@ export function RemindSheet({ c, onGone, onClose }: { c: ClientInstallment; onGo
   );
 }
 
-const TERM = { d1: [1, 'Завтра'], d3: [3, 'Через 3 дня'], d7: [7, 'Через неделю'], own: [0, 'Своя дата'] } as const;
-type Term = keyof typeof TERM;
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
-export function PromiseSheet({ c, onSave, onClose }: { c: ClientInstallment; onSave: (day: string) => Promise<void>; onClose: (done?: string) => void }) {
-  const { today, notes, off } = useContact(), { promise } = noteState(c, notes?.get(c.id)), inDays = promise ? daysBetween(today, promise) : 1;
-  const [term, setTerm] = useState<Term>(() => (Object.keys(TERM) as Term[]).find((k) => TERM[k][0] === inDays && k !== 'own') ?? 'own');
-  const [own, setOwn] = useState(() => iso(promise ?? dayPlus(today, 1)));
-  const [error, setError] = useState(''), [fail, setFail] = useState<'' | 'off' | 'no'>(''), [busy, setBusy] = useState(false);
-  const save = async (day: Date | null) => {
-    if (off) return setFail('off');
-    setBusy(true);
-    setFail('');
-    try {
-      await onSave(day ? fmt(day) : '');
-      onClose(day ? `Обещание ${onDay(day, today)} записано` : 'Обещание снято');
-    } catch (e) {
-      console.error('Promise not saved', e);
-      setFail(refused(e) ? 'no' : 'off');
-      setBusy(false);
-    }
-  };
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const day = term !== 'own' ? dayPlus(today, TERM[term][0]) : own ? parseDot(own.split('-').reverse().join('.')) : null;
-    const bad = !day ? 'Выберите день' : day < dayPlus(today) ? 'Этот день уже прошёл. Выберите сегодня или позже' : '';
-    setError(bad);
-    if (bad) document.getElementById('promise_day')?.focus();
-    else save(day);
-  };
-  return (
-    <Sheet label="Когда обещают заплатить?" className="form" onClose={() => onClose()} locked={busy}>
-      <SheetHead title="Когда обещают заплатить?" sub={`${fullName(c)}, ${som(owedNow(c, today))}${NB}сом`} art={<Mini c={c} today={today} size={1.5} />} onClose={() => onClose()} locked={busy} />
-      <form onSubmit={submit} noValidate>
-        <Options name="promise" label="День обещания" value={term} onChange={(k) => { setTerm(k); setError(''); }}
-          map={Object.fromEntries((Object.keys(TERM) as Term[]).map((k) => [k, <span>{TERM[k][1]}<small>{k === 'own' ? 'выбрать день' : longDate(dayPlus(today, TERM[k][0]))}</small></span>])) as Record<Term, React.ReactNode>} />
-        {term === 'own' && <div className="own"><Field id="promise_day" label="День" type="date" min={iso(today)} value={own} error={error} onChange={(e) => { setOwn(e.target.value); setError(''); }} /></div>}
-        <div role="alert">{fail && <Note icon={fail === 'off' ? 'off' : 'warn'}><b>Обещание не записано</b><br />{fail === 'off' ? 'Нет связи с сервером. Повторите, когда связь появится.' : 'Сервер не принял запись: у вашего логина нет на это права.'}</Note>}</div>
-        <button type="submit" className="btn xl" id="btn_promise_save" disabled={busy}>{busy ? 'Записываем…' : fail ? 'Повторить' : 'Записать обещание'}</button>
-        {promise && <button type="button" className="lnk mid" id="btn_promise_drop" disabled={busy} onClick={() => save(null)}>Снять обещание</button>}
-      </form>
-    </Sheet>
-  );
-}
-
 // The receipt goes from the shop's own WhatsApp: one number opens at once, several are asked about
 export function ReceiptButton({ c, entry, big }: { c: ClientInstallment; entry: PaymentLogEntry; big?: boolean }) {
   const x = useContact(), phones = waPhones(c), cls = big ? 'btn xl line' : 'lnk';
@@ -141,13 +95,4 @@ export function ReceiptButton({ c, entry, big }: { c: ClientInstallment; entry: 
   return phones.length > 1
     ? <button type="button" className={cls} id="btn_receipt" onClick={() => x.onReceipt(c, entry)}>{text}</button>
     : <a className={cls} id="btn_receipt" href={waLink(phones[0], receiptText(x.shop(c), c, entry, x.today))} target="_blank" rel="noopener noreferrer">{text}</a>;
-}
-export function ReceiptSheet({ c, entry, onClose }: { c: ClientInstallment; entry: PaymentLogEntry; onClose: () => void }) {
-  const x = useContact(), text = receiptText(x.shop(c), c, entry, x.today);
-  return (
-    <Sheet label="На какой номер чек?" className="form" onClose={onClose}>
-      <SheetHead title="На какой номер чек?" sub={`${fullName(c)}, ${som(entry.amount)} сом`} onClose={onClose} />
-      <ul className="pickt" id="receipt_phones">{waPhones(c).map((p, i) => <li key={i}><a href={waLink(p, text)} target="_blank" rel="noopener noreferrer" onClick={onClose}><b>{p}</b><Ic n="chat" s={22} /></a></li>)}</ul>
-    </Sheet>
-  );
 }

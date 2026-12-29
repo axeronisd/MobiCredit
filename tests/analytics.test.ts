@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { countsOf, marginOf, moneyOf, shares, writtenIn } from '../src/analytics.ts';
 import { applyPayment, undoPayment } from '../src/contract.ts';
 import { inRange, rangeOf, wholeTime, type Period } from '../src/period.ts';
-import { paymentsReport } from '../src/report.ts';
+import { paymentsReport } from '../src/files.ts';
 import { sumOf } from '../src/plan.ts';
 import { makeDemo } from '../demo/people.ts';
 import type { ClientInstallment } from '../src/types.ts';

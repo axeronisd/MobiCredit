@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ClientInstallment, PaymentLogEntry, UserAccount } from './types';
-import { contractsReport, scheduleReport, paymentsReport, contractStatus, balanceProblems, balanceReport, downloadCsv } from './report';
+import { contractStatus } from './report';
 import { isReadable, applyPayment, undoPayment, editContract, dueWithin, sortClients, SORT_LABEL, SortMode, type ContractTerms } from './contract';
 import { printSchedule } from './print';
 import { homeGroups, matches, owedNow, shopTotals } from './plan';
@@ -13,11 +13,11 @@ import { isLegacy, isStaffRole, migrateLegacyAccount, tenantOf } from './account
 import { Ask, Ic, Mini, NotesCtx, Sheet, StackDefs, useWide, type Question } from './ui/parts';
 import { Login } from './ui/Login';
 import { HomePhone, HomeWide, Picker } from './ui/Home';
-import { ClientsPhone, ClientsWide, OrderSheet, PAGE, STATUS, type ClientsProps, type StatusTab } from './ui/Clients';
+import { ClientsPhone, ClientsWide, OrderSheet, PAGE, type ClientsProps, type StatusTab } from './ui/Clients';
 import { Accepted, ContractPhone, ContractSlab, type ContractProps } from './ui/Contract';
-import { ContactCtx, PromiseSheet, ReceiptSheet, RemindSheet, waPhones, type Contact } from './ui/Remind';
+import type { Report } from './files';
+import { ContactCtx, RemindSheet, waPhones, type Contact } from './ui/Remind';
 import type { ClientProps } from './ui/Client';
-import type { Report } from './ui/Reports';
 import { ContractMenu, EditSheet } from './ui/Edit';
 import { NewContract } from './ui/New';
 import { PaySheet } from './ui/PaySheet';
@@ -657,32 +657,6 @@ export default function App() {
   const range = useMemo(() => rangeOf(period, new Date()), [period, new Date().toDateString()]);
   const tenantFilteredClients = useMemo(() => shopClients.filter((c) => inRange(getClientCreatedAt(c), range)), [shopClients, range]);
 
-  const downloadReport = (kind: Report) => {
-    const today = new Date();
-    const stamp = today.toISOString().slice(0, 10);
-    const shopName = (tenantId?: string) => shopLogin(tenantId) || '';
-    if (kind === 'payments') {
-      downloadCsv(`MobileCredit-принятые-платежи-${stamp}.csv`, paymentsReport(shopClients, shopName, (day) => inRange(day, range)));
-      return;
-    }
-    if (kind === 'schedule') {
-      downloadCsv(`MobileCredit-график-платежей-${stamp}.csv`, scheduleReport(tenantFilteredClients, shopName, today));
-      return;
-    }
-    const list = kind === 'debtors'
-      ? tenantFilteredClients.filter((c) => contractStatus(c, today).overdueCount > 0)
-      : tenantFilteredClients;
-    downloadCsv(`MobileCredit-${kind === 'debtors' ? 'должники' : 'договоры'}-${stamp}.csv`, contractsReport(list, shopName, today, currentUser?.role !== 'cashier'));
-  };
-
-  // Looks for contracts whose sums do not add up. All of them, whatever period is chosen; the file stays on this device.
-  const checkBalances = () => {
-    const all = shopClients;
-    const bad = all.filter((c) => balanceProblems(c).length > 0);
-    if (bad.length) downloadCsv(`MobileCredit-проверка-остатков-${new Date().toISOString().slice(0, 10)}.csv`, balanceReport(bad, (id) => shopLogin(id) || ''));
-    return { all: all.length, bad: bad.length };
-  };
-
   // 2. Search query filter applied on the isolated/active tenant dataset
   const [filteredClients, tabCount] = useMemo(() => {
     const today = new Date();
@@ -845,11 +819,12 @@ export default function App() {
     const logins = atShops ? <Logins {...people} moving={migrating} onMove={handleMigrateAll} /> : <Staff {...people} onBack={() => goTab('more')} />;
     const help = <Help wide={wide} marks={!!contacts} earnings={seesMarkup} onTalk={talk} onBack={() => goTab('more')} />;
     const opening = <Opening lost={extraLost} onRetry={loadExtra} />;
-    const files = { clients: shopClients, book: tenantFilteredClients, range, period, today, wide, onPeriod: pickPeriod, onFile: downloadReport, onBack: () => goTab('more') };
+    const fileShop = (tenantId?: string) => shopLogin(tenantId) || '';
+    const files = { clients: shopClients, book: tenantFilteredClients, range, period, today, wide, onPeriod: pickPeriod, onFile: (kind: Report) => extra!.saveReport(kind, shopClients, tenantFilteredClients, range, fileShop, seesMarkup), onBack: () => goTab('more') };
     const more = tab !== 'analytics' && tab !== 'reports' && tab !== 'feedback' ? null
       : !extra ? (wide ? <main className="mc dm">{opening}</main> : <Page title={{ analytics: 'Аналитика', reports: 'Отчёты', feedback: 'Отзывы' }[tab]} onBack={files.onBack}>{opening}</Page>)
       : tab === 'analytics' ? <extra.Analytics {...files} signedOn={getClientCreatedAt} shopOf={shopOf} />
-      : tab === 'reports' ? <extra.Reports {...files} cashier={!seesMarkup} onCheck={canEdit ? checkBalances : undefined} />
+      : tab === 'reports' ? <extra.Reports {...files} cashier={!seesMarkup} onCheck={canEdit ? () => extra.checkBalances(shopClients, fileShop) : undefined} />
       : <extra.FeedbackList list={feedback} shopOf={shopName} today={today} wide={wide} onRead={read} onBack={files.onBack} />;
 
     if (wide) {
@@ -912,11 +887,10 @@ export default function App() {
         {adding && currentUser && <NewLogin users={users} shops={draftShops} tenant={isAdmin ? selectedTenantFilter : currentUser.tenantId!} onClose={() => setAdding(false)} />}
         {changingPassword && currentUser && <PasswordSheet who={currentUser.login} onDone={() => { setChangingPassword(false); setToast('Пароль изменён'); }} onClose={() => setChangingPassword(false)} />}
         {remindingNow && <RemindSheet c={remindingNow} onGone={() => reminded(remindingNow)} onClose={() => setReminding(null)} />}
-        {promisingNow && <PromiseSheet c={promisingNow} onSave={(day) => writePromise(promisingNow, day, currentUser!.login)} onClose={(done) => { setPromising(null); if (done) setToast(done); }} />}
-        {receipt && <ReceiptSheet c={receipt.c} entry={receipt.entry} onClose={() => setReceipt(null)} />}
-        {writing && (extra
-          ? <extra.FeedbackSheet kind={writing} text={letters[writing]} off={off} onText={(t) => setLetters((l) => ({ ...l, [writing]: t }))} onSend={(t) => sendFeedback(writing, t, currentUser!)} onClose={() => setWriting(null)} />
-          : <Sheet label="Открываем" onClose={() => setWriting(null)}><Opening lost={extraLost} onRetry={loadExtra} /></Sheet>)}
+        {promisingNow && extra && <extra.PromiseSheet c={promisingNow} onSave={(day) => writePromise(promisingNow, day, currentUser!.login)} onClose={(done) => { setPromising(null); if (done) setToast(done); }} />}
+        {receipt && extra && <extra.ReceiptSheet c={receipt.c} entry={receipt.entry} onClose={() => setReceipt(null)} />}
+        {writing && extra && <extra.FeedbackSheet kind={writing} text={letters[writing]} off={off} onText={(t) => setLetters((l) => ({ ...l, [writing]: t }))} onSend={(t) => sendFeedback(writing, t, currentUser!)} onClose={() => setWriting(null)} />}
+        {!extra && (promisingNow || receipt || writing) && <Sheet label="Открываем" onClose={() => { setPromising(null); setReceipt(null); setWriting(null); }}><Opening lost={extraLost} onRetry={loadExtra} /></Sheet>}
         {question && <Ask q={question} />}
         <div role="status">{toast && <p className="mc toast">{toast}</p>}</div>
       </div>

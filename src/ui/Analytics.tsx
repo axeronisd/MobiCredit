@@ -8,7 +8,7 @@ import { Files, type ReportsProps } from './Reports';
 import { WholeCard, WholeSlab } from './Shares';
 import { PeriodSheet, periodText } from './Period';
 import { Bare, Ic, Sheet, SheetHead } from './parts';
-import { daysWord, deals, longDate, MONTH, MONTH_IN, NB, shortDate, som, spanText, WD } from './words';
+import { daysWord, longDate, MONTH, MONTH_IN, NB, shortDate, som, spanText, WD } from './words';
 
 export interface AnalyticsProps extends Omit<ReportsProps, 'cashier' | 'onCheck'> {
   signedOn: (c: ClientInstallment) => Date;

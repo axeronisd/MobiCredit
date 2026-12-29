@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { isReadable, applyPayment, undoPayment, lastUndoable, dueWithin, acceptedThisMonth, sortClients, reminderText, waNumber, phonesOf, fullPhone, typedPhone, phoneFound, addMonths, splitSum, makeSchedule, markupFor, editContract } from '../src/contract.ts';
 import { scheduleHtml } from '../src/print.ts';
 import type { ClientInstallment } from '../src/types.ts';
-import { paymentsReport, contractStatus, contractTotal, balanceProblems, fmt } from '../src/report.ts';
+import { paymentsReport } from '../src/files.ts';
+import { contractStatus, contractTotal, balanceProblems, fmt } from '../src/report.ts';
 
 const today = new Date(2026, 11, 10, 15, 30); // 10.12.2026
 const pay = (date: string, amount: number, status: 'paid' | 'pending' = 'pending') => ({ id: date, date, amount, status });
