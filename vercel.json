@@ -1,5 +1,8 @@
 {
-  "rewrites": [{ "source": "/api/(.*)", "destination": "/api" }],
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/__/(.*)", "destination": "https://gen-lang-client-0436644503.firebaseapp.com/__/$1" }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",

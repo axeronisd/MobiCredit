@@ -1,0 +1,121 @@
+// Ways into the service: a login given out by a shop or the admin, a real email with a password, Google.
+// Letters, Google and password reset are done by Firebase; a new shop is made by the server (api/index.ts).
+import {
+  browserPopupRedirectResolver, createUserWithEmailAndPassword, EmailAuthProvider, GoogleAuthProvider, linkWithCredential, linkWithPopup,
+  reauthenticateWithCredential, sendEmailVerification, sendPasswordResetEmail, signInWithCustomToken, signInWithEmailAndPassword,
+  signInWithPopup, updatePassword, verifyBeforeUpdateEmail, type Auth, type User,
+} from 'firebase/auth';
+import liveConfig from '../firebase-applet-config.json' with { type: 'json' };
+
+// Firebase Auth needs an email; a login without one maps to a fixed hidden address that never receives mail.
+// Always this domain, whatever authDomain the page uses: the addresses are already in the base.
+const HIDDEN = `@${liveConfig.authDomain}`;
+export const loginToEmail = (login: string) => {
+  const l = login.trim().toLowerCase();
+  const local = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/.test(l)
+    ? l
+    : 'x+' + Array.from(new TextEncoder().encode(l), (b) => b.toString(16).padStart(2, '0')).join('');
+  return local + HIDDEN;
+};
+export const realEmail = (user: Pick<User, 'email'>) => (user.email && !user.email.endsWith(HIDDEN) ? user.email : null);
+
+// Firebase wants 6+ characters, old accounts may have 4; the prefix keeps their passwords working.
+// A password set from the letter comes without it, so both are tried.
+export const authPassword = (password: string) => `mc-${password}`;
+export const isEmail = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text.trim());
+
+export class ApiError extends Error {
+  status: number;
+  more: { field?: string; used?: 'phone' | 'email' };
+  constructor(status: number, { error, ...more }: { error?: string }) {
+    super(error || 'Сервис временно недоступен. Попробуйте позже.');
+    this.status = status;
+    this.more = more;
+  }
+}
+export async function api<T = { ok: true }>(path: string, body: object, user?: User | null): Promise<T> {
+  const token = user && await user.getIdToken();
+  const r = await fetch(`/api/${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ApiError(r.status, data);
+  return data;
+}
+
+const notFit = (e: any) => ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-login-credentials'].includes(e?.code);
+async function fits(auth: Auth, tries: [email: string, password: string][]) {
+  for (const [i, [email, password]] of tries.entries()) {
+    try { return (await signInWithEmailAndPassword(auth, email, password)).user; } catch (e) { if (!notFit(e) || i === tries.length - 1) throw e; }
+  }
+  throw new Error('nothing to try');
+}
+
+export async function enter(auth: Auth, who: string, password: string): Promise<User> {
+  const hidden = loginToEmail(who), prefixed = authPassword(password);
+  // Some old logins look like an email, so they are tried last
+  if (isEmail(who)) return fits(auth, [[who.trim(), password], [who.trim(), prefixed], [hidden, prefixed]]);
+  try {
+    return await fits(auth, [[hidden, prefixed]]);
+  } catch (e) {
+    if (!notFit(e)) throw e;
+    // The login may have got a real email since: only the server knows which
+    const moved = await api<{ token: string }>('login', { email: hidden, password }).catch((no) => { throw no.status === 429 ? no : e; });
+    return (await signInWithCustomToken(auth, moved.token)).user;
+  }
+}
+
+// What to show a signed-in person: the shop, "check your mail", "name your shop", or that the access is switched off
+export type Step = 'shop' | 'mail' | 'new' | 'closed';
+export const stepOf = (user: Pick<User, 'email' | 'emailVerified'>, hasProfile: boolean): Step =>
+  hasProfile ? 'shop' : !realEmail(user) ? 'closed' : user.emailVerified ? 'new' : 'mail';
+
+const home = () => ({ url: `${location.origin}/?mail=ok` }); // where the page behind the letter offers to go next
+export async function signUp(auth: Auth, email: string, password: string) {
+  const { user } = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  return user; // the letter is sent by the "check your mail" screen, so a failed letter can simply be sent again
+}
+export const sendLetter = (user: User) => sendEmailVerification(user, home());
+export async function letterOpened(user: User) {
+  await user.reload();
+  if (user.emailVerified) await user.getIdToken(true); // the server and the rules look into the token
+  return user.emailVerified;
+}
+export const sendReset = (auth: Auth, email: string) => sendPasswordResetEmail(auth, email.trim(), home());
+
+// ---- Google. Its scripts are loaded only on this press, so the start of the site stays fast.
+const provider = () => { const g = new GoogleAuthProvider(); g.setCustomParameters({ prompt: 'select_account' }); return g; };
+export async function enterWithGoogle(auth: Auth) {
+  const result = await signInWithPopup(auth, provider(), browserPopupRedirectResolver);
+  return { user: result.user, credential: GoogleAuthProvider.credentialFromResult(result) };
+}
+export const addGoogle = (user: User) => linkWithPopup(user, provider(), browserPopupRedirectResolver);
+// "I already have a shop" after Google made an empty account: give the empty one up, sign in as before, add Google there
+export async function joinGoogle(auth: Auth, empty: User, credential: NonNullable<ReturnType<typeof GoogleAuthProvider.credentialFromResult>>, who: string, password: string) {
+  await empty.delete();
+  return linkWithCredential(await enter(auth, who, password), credential);
+}
+
+// ---- own account
+export const confirm = async (user: User, password: string) => {
+  try { await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email!, authPassword(password))); }
+  catch (e) {
+    if (!notFit(e) || !realEmail(user)) throw e;
+    await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email!, password));
+  }
+};
+export const changePassword = (user: User, password: string) => updatePassword(user, authPassword(password));
+// The address changes only when the link in the letter is opened; until then everything is as before.
+export async function addEmail(user: User, password: string, email: string) {
+  await confirm(user, password);
+  await api('keep-login', {}, user); // first: after the letter the server alone can find this login
+  await verifyBeforeUpdateEmail(user, email.trim(), home());
+}
+
+// Browsers inside other apps: Google refuses to open there
+export function inApp(ua = navigator.userAgent, w: object = globalThis): 'Instagram' | 'Facebook' | 'TikTok' | 'Telegram' | null {
+  if (/Instagram/.test(ua)) return 'Instagram';
+  if (/FBAN|FBAV/.test(ua)) return 'Facebook';
+  if (/musical_ly|BytedanceWebview|trill_/i.test(ua)) return 'TikTok';
+  return 'TelegramWebviewProxy' in w || /Telegram/.test(ua) ? 'Telegram' : null;
+}
