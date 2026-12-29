@@ -13,10 +13,10 @@ const PAGES = {
 const MONTH = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const safe = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// `as`: for a check before the release, the folder `next` under this day. On the day of the release `next` is renamed instead.
-export function documents(env: Record<string, string | undefined>, as = ''): Plugin {
+// The next edition is written in the folder `next`: it stays off the site until the folder gets its day.
+export function documents(env: Record<string, string | undefined>): Plugin {
   const read = (...file: string[]) => readFileSync(path.join(import.meta.dirname, ...file), 'utf8').replace(/\r/g, '');
-  const days = readdirSync(import.meta.dirname).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)).concat(as || []).sort();
+  const days = readdirSync(import.meta.dirname).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)).sort();
   const missing = NEED.filter((k) => !env[k]?.trim());
   const on = NEED.some((k) => k.startsWith('LEGAL_') && !missing.includes(k));
   if (on && missing.length) throw new Error(`Условия и политика не собраны. В файле с настройками не хватает: ${missing.join(', ')}`);
@@ -30,7 +30,7 @@ export function documents(env: Record<string, string | undefined>, as = ''): Plu
       ...Object.fromEntries(Object.entries(who).map(([k, v]) => [k, safe(v?.trim() ?? '')])),
       title, about, from: `${from} с ${d} ${MONTH[m - 1]} ${y} года`, edition: day, address_of_edition: `/${kind}-${day}.html`,
     };
-    return read('page.html').replace('{{text}}', () => read(day === as ? 'next' : day, `${kind}.html`)).replace(/\{\{(\w+)\}\}/g, (_, k) => {
+    return read('page.html').replace('{{text}}', () => read(day, `${kind}.html`)).replace(/\{\{(\w+)\}\}/g, (_, k) => {
       if (!(k in marks)) throw new Error(`Неизвестная метка {{${k}}} в ${kind}.html`);
       return marks[k];
     });
