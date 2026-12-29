@@ -33,6 +33,12 @@ export function owedNow(c: ClientInstallment, today: Date) {
   return rows.some((x) => x.state === 'wait') ? Math.min(sum, c.totalRemaining) : c.totalRemaining;
 }
 
+// Today's payment inside that sum when something is late too: the words must not call it late
+export function todayToo(c: ClientInstallment, today: Date) {
+  const rows = layersOf(c, today);
+  return rows.some((x) => x.state === 'late') ? rows.filter((x) => x.state === 'due').reduce((s, x) => s + x.sum, 0) : 0;
+}
+
 export const paidCount = (c: ClientInstallment) => (c.totalRemaining === 0 ? c.payments.length : c.payments.filter((p) => p.status === 'paid').length);
 
 // Long contracts: late, today's and one or two next months stay as rows, the rest is folded into packs.

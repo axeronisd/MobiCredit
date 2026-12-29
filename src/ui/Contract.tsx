@@ -4,7 +4,7 @@ import { contractStatus, contractTotal, parseDot } from '../report';
 import { lastUndoable, phonesOf, reminderText, waNumber } from '../contract';
 import { lastReceipt } from '../notes';
 import { draw, tower } from '../stack';
-import { daysBetween, foldRows, layersOf, owedNow, paidBeforeLog, paidCount, type Layer, type LayerState } from '../plan';
+import { daysBetween, foldRows, layersOf, owedNow, paidBeforeLog, paidCount, todayToo, type Layer, type LayerState } from '../plan';
 import { Ic, Note, Notes, OkDot, StackView } from './parts';
 import { Marks, ReceiptButton, useContact, waPhones } from './Remind';
 import { count, dateY, daysWord, deals, farYear, fullName, NB, pays, shortDate, som, telLink, time, waLink } from './words';
@@ -167,10 +167,12 @@ export interface ContractProps {
   onMenu: () => void;
   onBack: () => void;
 }
-const payLabel = (c: ClientInstallment, today: Date, late = '') => `Принять ${contractStatus(c, today).overdueCount ? late : ''}${som(owedNow(c, today))} сом`;
+const payLabel = (c: ClientInstallment, today: Date, late = '') => `Принять ${contractStatus(c, today).overdueCount && !todayToo(c, today) ? late : ''}${som(owedNow(c, today))} сом`;
 // What the sum on the button is made of; for today's payment the schedule above already says it
 function PayLine({ c, today }: { c: ClientInstallment; today: Date }) {
   const s = contractStatus(c, today), next = s.next && parseDot(s.next.date);
+  const too = todayToo(c, today);
+  if (too) return <p className="line">Просрочено {som(s.overdueSum)}, сегодня ещё {som(too)} сом</p>;
   if (s.firstOverdue) return <p className="line">Просрочено {som(s.overdueSum)} сом, срок был {dateY(s.firstOverdue, today)}</p>;
   return next && daysBetween(today, next) > 0 ? <p className="line">Следующий платёж {dateY(next, today)}</p> : null;
 }

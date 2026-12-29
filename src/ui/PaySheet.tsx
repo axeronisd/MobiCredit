@@ -2,7 +2,7 @@ import React from 'react';
 import type { ClientInstallment } from '../types';
 import { contractStatus, parseDot } from '../report';
 import { applyPayment } from '../contract';
-import { owedNow, paidCount } from '../plan';
+import { owedNow, paidCount, todayToo } from '../plan';
 import { Ic, Mini, Note, Sheet } from './parts';
 import { dateY, fullName, pays, som } from './words';
 
@@ -19,7 +19,7 @@ export function PaySheet({ c, today, amount, saving, error, onAmount, onSubmit, 
   const quick: [string, number][] = [];
   const add = (t: string, sum: number) => { if (sum > 0 && sum <= c.totalRemaining && !quick.some((q) => q[1] === sum)) quick.push([t, sum]); };
   if (owed !== c.totalRemaining) {
-    if (s.overdueCount > 1) add('Вся просрочка', owed);
+    if (s.overdueCount > 1) add(todayToo(c, today) ? 'Просрочка и сегодня' : 'Вся просрочка', owed);
     add(s.overdueCount > 1 ? 'Один платёж' : 'По графику', s.overdueCount > 1 ? first : owed);
   }
   add('Весь остаток', c.totalRemaining);

@@ -1,7 +1,7 @@
 // Run: node tests/plan.test.ts  What the day, the till and the contract card show, counted from contracts
 import assert from 'node:assert/strict';
 import { applyPayment } from '../src/contract.ts';
-import { byDays, foldRows, homeGroups, lastMonthTaken, layersOf, matches, monthPlan, owedNow, paidBeforeLog, paidCount, shopTotals, stillOwed, sumOf, takenInMonth, takenOn } from '../src/plan.ts';
+import { byDays, foldRows, homeGroups, lastMonthTaken, layersOf, matches, monthPlan, owedNow, paidBeforeLog, paidCount, shopTotals, stillOwed, sumOf, takenInMonth, takenOn, todayToo } from '../src/plan.ts';
 import { draw, tower } from '../src/stack.ts';
 import { makeDemo } from '../demo/people.ts';
 import { balanceProblems } from '../src/report.ts';
@@ -29,6 +29,7 @@ assert.equal(states(week), 'due,wait');
 assert.deepEqual([late, due, week, last, closed].map((c) => owedNow(c, today)), [200, 100, 70, 90, 0]);
 // The last payment always closes the contract, even if an old record's schedule and remaining sum differ
 assert.equal(owedNow({ ...last, totalRemaining: 95 }, today), 95);
+assert.deepEqual([late, due, week, closed].map((c) => todayToo(c, today)), [100, 0, 0, 0]);
 assert.equal(paidCount(closed), 1);
 
 // Everyone stands in one group only, closed and far ones in none
