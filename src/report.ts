@@ -70,10 +70,11 @@ const cell = (v: Cell) => {
 // Russian Excel opens UTF-8 CSV correctly with a BOM and ';' between columns.
 export const toCsv = (rows: Cell[][]) => '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
 
-export function contractsReport(clients: ClientInstallment[], shopName: (tenantId?: string) => string, today: Date) {
+// `earnings`: false for the cashier, then neither the markup nor the price it can be counted from is in the file
+export function contractsReport(clients: ClientInstallment[], shopName: (tenantId?: string) => string, today: Date, earnings = true) {
   const head = [
     '№', 'Магазин', 'Дата договора', 'Фамилия', 'Имя', 'ИНН / паспорт', 'Телефоны', 'Модель телефона', 'IMEI',
-    'Цена телефона, сом', 'Наценка, %', 'Сумма договора, сом', 'Оплачено, сом', 'Остаток, сом', 'Срок, мес',
+    ...(earnings ? ['Цена телефона, сом', 'Наценка, %'] : []), 'Сумма договора, сом', 'Оплачено, сом', 'Остаток, сом', 'Срок, мес',
     'Платежей оплачено', 'Ближайший платёж, дата', 'Ближайший платёж, сом', 'Просрочено, сом',
     'Просроченных платежей', 'Первая просрочка, дата', 'Дней просрочки', 'Статус',
   ];
@@ -82,7 +83,7 @@ export function contractsReport(clients: ClientInstallment[], shopName: (tenantI
     return [
       i + 1, shopName(c.tenantId), c.createdAt ? fmt(new Date(c.createdAt)) : '', c.lastName, c.firstName,
       asText(c.inn), asText(c.phone), c.phoneModel, asText(c.imei),
-      c.phonePrice, c.markupPercent, s.total, s.paid, c.totalRemaining, c.payments.length,
+      ...(earnings ? [c.phonePrice, c.markupPercent] : []), s.total, s.paid, c.totalRemaining, c.payments.length,
       c.payments.filter((p) => p.status === 'paid').length, s.next?.date ?? '', s.next?.amount ?? '',
       s.overdueSum, s.overdueCount, s.firstOverdue ? fmt(s.firstOverdue) : '', s.daysOverdue, s.status,
     ];

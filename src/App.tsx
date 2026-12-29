@@ -945,7 +945,7 @@ export default function App() {
     const list = kind === 'debtors'
       ? tenantFilteredClients.filter((c) => contractStatus(c, today).overdueCount > 0)
       : tenantFilteredClients;
-    downloadCsv(`MobiCredit-${kind === 'debtors' ? 'должники' : 'договоры'}-${stamp}.csv`, contractsReport(list, shopName, today));
+    downloadCsv(`MobiCredit-${kind === 'debtors' ? 'должники' : 'договоры'}-${stamp}.csv`, contractsReport(list, shopName, today, currentUser?.role !== 'cashier'));
   };
 
   // Looks for contracts whose sums do not add up. All of them, whatever period is chosen; the file stays on this device.
@@ -1845,7 +1845,7 @@ export default function App() {
       {currentUser && clientsLoaded && serverLost && (
         <div role="status" className="mc net"><Note icon="off"><b>Нет связи.</b> На экране последние данные. Платежи не запишутся, пока связь не вернётся.</Note></div>
       )}
-      {saving && <div className="busy" />}
+      {saving && <div className="mc busy">{!paying && <p role="status"><span className="spin" />Записываем</p>}</div>}
       {screen()}
 
       {picker && <Picker kind={picker} clients={shopClients} today={today} shopOf={shopOf} onClose={() => setPicker(null)} onPerson={(c) => openClient(c, picker === 'pay' ? 'pay' : 'card')} />}

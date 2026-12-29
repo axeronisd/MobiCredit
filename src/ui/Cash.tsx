@@ -143,7 +143,7 @@ export function CashSlab({ clients, today }: CashProps) {
   return (
     <div className="slab blue sum1" style={{ '--lit': (all ? taken / all : 0).toFixed(2) } as React.CSSProperties}>
       <p className="lab">Принято сегодня</p>
-      <p className="big">{som(taken)}<i> из {som(all)} сом</i></p>
+      <p className={all >= 1e6 ? 'big seven' : 'big'}>{som(taken)}<i> из {som(all)} сом</i></p>
       {t ? (
         <div className="sch dayl">
           <ul className="plan">{rows.map((r, i) => (

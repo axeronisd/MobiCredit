@@ -24,8 +24,11 @@ function Plan({ c, today }: { c: ClientInstallment; today: Date }) {
   const n = list.length, some = opened.size > 0;
   const { d, at, pitch } = useMemo(() => {
     const h = n > 6 ? Math.max(2.5, 60 / n) : 12;
-    const span = some ? Math.max(196, (rows.length - 1) * 28 + n * (h + 1) + 9) : 196;
-    return tower(rows.map((r) => r.map((x) => ({ state: x.state, h }))), { W: 68, span, lift: 9, tight: n > 12 ? 0.6 : 1, most: some ? 99 : 28 });
+    // Above 24 months a pack is drawn with fewer layers, otherwise it leaves no room for the rows
+    const drawn = (r: Layer[]) => (n > 24 && r.length > 4 ? r.slice(0, Math.max(4, Math.round((r.length * 24) / n))) : r);
+    const shown = rows.map(drawn);
+    const span = some ? Math.max(196, (rows.length - 1) * 28 + shown.flat().length * (h + 1) + 9) : 196;
+    return tower(shown.map((r) => r.map((x) => ({ state: x.state, h }))), { W: 68, span, lift: 9, tight: n > 12 ? 0.6 : 1, most: some ? 99 : 28 });
   }, [list, opened]);
   if (!n) return null;
 
@@ -74,10 +77,10 @@ export function ContractObject({ c, today, signedOn, shop, slab, menu }: {
       <p className="lab">Осталось</p>
       <p className={`big ${c.totalRemaining >= 1e5 ? 'six' : ''}`}>{som(c.totalRemaining)} <i>из{NB}{som(contractTotal(c))}{NB}сом</i></p>
       <div className="sch">
-        <p className="prog">{c.totalRemaining === 0 ? <b>Рассрочка полностью закрыта</b> : late > 1 ? <>Просрочено <b>{pays(late)}</b></> : <>Оплачено <b>{paidCount(c)} из {n}</b></>}</p>
+        <p className="prog">{c.totalRemaining === 0 ? <b>Рассрочка закрыта</b> : late > 1 ? <>Просрочено <b>{pays(late)}</b></> : <>Оплачено <b>{paidCount(c)} из {n}</b></>}</p>
         <Plan key={c.id} c={c} today={today} />
       </div>
-      {n > 1 && <p className="pale way">Первый платёж внизу, последний наверху</p>}
+      {n > 1 && <p className="pale way">Первый платёж внизу</p>}
     </div>
   );
 }
@@ -122,7 +125,7 @@ function Details({ c, today, markup, shop }: { c: ClientInstallment; today: Date
       <div><dt>Модель</dt><dd>{c.phoneModel}</dd></div>
       <div><dt>IMEI</dt><dd>{c.imei}</dd></div>
       <div><dt>ИНН, паспорт</dt><dd>{c.inn}</dd></div>
-      <div><dt>Цена телефона</dt><dd>{som(c.phonePrice)} сом</dd></div>
+      {markup && <div><dt>Цена телефона</dt><dd>{som(c.phonePrice)} сом</dd></div>}
       {markup && <div><dt>Наценка, {som(+c.markupPercent.toFixed(2))}%</dt><dd>{som(contractTotal(c) - c.phonePrice)} сом</dd></div>}
       <div><dt>Срок</dt><dd>{count(c.payments.length, 'месяц', 'месяца', 'месяцев')}</dd></div>
       {shop && <div><dt>Магазин</dt><dd>{shop}</dd></div>}

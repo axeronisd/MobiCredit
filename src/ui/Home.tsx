@@ -99,7 +99,7 @@ export function HomePhone(p: HomeProps) {
         <section className="blue day" style={{ '--lit': (all ? taken / all : 0).toFixed(2) } as React.CSSProperties} aria-label="Сегодня">
           <StackView d={s} />
           <h1 className="lab">Осталось собрать сегодня</h1>
-          <p className="big">{som(left)}<i> сом</i></p>
+          <p className={left >= 1e6 ? 'big seven' : 'big'}>{som(left)}<i> сом</i></p>
           <p className="pale">{dayText(waiting.length, got)}</p>
           <p className="shelf"><OkDot /><span>Принято <b>{som(taken)}</b><i> из {som(all)}</i></span></p>
         </section>
