@@ -11,6 +11,8 @@ const base: Record<string, Map<string, Rec>> = {
   users: new Map(demo.users.map((u) => [u.id, u])),
   clients: new Map(demo.clients.map((c) => [c.id, c])),
   tenants: new Map(), billing: new Map(), // the shops of the preview are free forever
+  contacts: new Map(demo.contacts.map((c) => [c.id, c])),
+  feedback: new Map(demo.feedback.map((f) => [f.id, f])),
 };
 const logins = new Map(demo.users.map((u) => [u.login, u.id]));
 
@@ -54,13 +56,14 @@ export function onSnapshot(q: Query | Ref, _: unknown, next: (s: any) => void) {
 }
 export const getDoc = async (r: Ref) => { await pause(150); return snap(r.id, base[r.col].get(r.id)); };
 export const getDocs = async (q: Query) => readAll(q);
-const put = (r: Ref, d: Rec) => { base[r.col].set(r.id, structuredClone(d)); if (r.col === 'users') logins.set(d.login.toLowerCase(), r.id); watchers.forEach((w) => w()); };
-export const setDoc = async (r: Ref, d: Rec) => { await reach(); put(r, d); };
+interface How { merge?: boolean }
+const put = (r: Ref, d: Rec, how?: How) => { base[r.col].set(r.id, structuredClone(how?.merge ? { ...base[r.col].get(r.id), ...d } : d)); if (r.col === 'users') logins.set(d.login.toLowerCase(), r.id); watchers.forEach((w) => w()); };
+export const setDoc = async (r: Ref, d: Rec, how?: How) => { await reach(); put(r, d, how); };
 export const deleteDoc = async (r: Ref) => { await reach(); base[r.col].delete(r.id); watchers.forEach((w) => w()); };
-export async function runTransaction<T>(_: unknown, work: (tx: { get(r: Ref): Promise<ReturnType<typeof snap>>; set(r: Ref, d: Rec): void }) => Promise<T>) {
+export async function runTransaction<T>(_: unknown, work: (tx: { get(r: Ref): Promise<ReturnType<typeof snap>>; set(r: Ref, d: Rec, how?: How): void }) => Promise<T>) {
   await reach();
   let write = () => {};
-  const result = await work({ get: async (r) => snap(r.id, base[r.col].get(r.id)), set: (r, d) => { write = () => put(r, d); } });
+  const result = await work({ get: async (r) => snap(r.id, base[r.col].get(r.id)), set: (r, d, how) => { write = () => put(r, d, how); } });
   write();
   return result;
 }

@@ -1,9 +1,10 @@
 // Run: node tests/contract.test.ts  (Node 24 runs TypeScript directly)
 import assert from 'node:assert/strict';
-import { applyPayment, undoPayment, lastUndoable, dueWithin, acceptedThisMonth, sortClients, reminderText, waNumber, phonesOf, fullPhone, typedPhone, phoneFound, addMonths, splitSum, makeSchedule, markupFor, editContract } from '../src/contract.ts';
+import { isReadable, applyPayment, undoPayment, lastUndoable, dueWithin, acceptedThisMonth, sortClients, reminderText, waNumber, phonesOf, fullPhone, typedPhone, phoneFound, addMonths, splitSum, makeSchedule, markupFor, editContract } from '../src/contract.ts';
 import { scheduleHtml } from '../src/print.ts';
 import type { ClientInstallment } from '../src/types.ts';
-import { paymentsReport, contractStatus, contractTotal, balanceProblems, fmt } from '../src/report.ts';
+import { paymentsReport } from '../src/files.ts';
+import { contractStatus, contractTotal, balanceProblems, fmt } from '../src/report.ts';
 
 const today = new Date(2026, 11, 10, 15, 30); // 10.12.2026
 const pay = (date: string, amount: number, status: 'paid' | 'pending' = 'pending') => ({ id: date, date, amount, status });
@@ -170,5 +171,9 @@ for (const good of [c, p1, p2, u2, u1, both, dearer, longer, shorter, moved, app
 assert.equal(balanceProblems({ ...p1, totalRemaining: 24000, payments: [p1.payments[0], pay('10.12.2026', 12000), pay('01.01.2027', 12000)] }).length, 1); // the old "resave" bug
 assert.equal(balanceProblems({ ...c, totalRemaining: 35000 }).length, 1);
 assert.equal(balanceProblems({ ...p2, totalRemaining: 21000, payments: p1.payments }).length, 1); // a payment is in the history but not in the remaining sum
+
+// Contracts spoiled past the page are noticed, real ones of any age are not
+for (const good of [c, p1, u1, both, old as ClientInstallment, done, { ...c, phone: undefined, createdAt: undefined }]) assert.equal(isReadable(good), true);
+for (const bad of [{ payments: [null] }, { payments: 5 }, { payments: [{ date: 5, amount: 1 }] }, { paymentLog: 5 }, { paymentLog: [null] }, { paymentLog: [{ at: 5 }] }, { paymentLog: [{ at: '', before: { payments: 5 } }] }, { phone: {} }, { createdAt: 5 }]) assert.equal(isReadable({ ...c, ...bad } as any), false);
 
 console.log('contract: all checks passed');

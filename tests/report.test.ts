@@ -1,6 +1,7 @@
 // Run: node tests/report.test.ts  (Node 24 runs TypeScript directly)
 import assert from 'node:assert/strict';
-import { contractStatus, contractsReport, scheduleReport } from '../src/report.ts';
+import { contractsReport, scheduleReport } from '../src/files.ts';
+import { contractStatus } from '../src/report.ts';
 
 const today = new Date(2026, 11, 10, 15, 30); // 10.12.2026, afternoon
 const base = {

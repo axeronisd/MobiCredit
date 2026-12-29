@@ -1,26 +1,33 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { ClientInstallment, UserAccount } from './types';
-import { contractsReport, scheduleReport, paymentsReport, contractStatus, balanceProblems, balanceReport, downloadCsv } from './report';
-import { applyPayment, undoPayment, editContract, dueWithin, sortClients, SORT_LABEL, SortMode, type ContractTerms } from './contract';
+import { ClientInstallment, PaymentLogEntry, UserAccount } from './types';
+import { contractStatus } from './report';
+import { isReadable, applyPayment, undoPayment, editContract, dueWithin, sortClients, SORT_LABEL, SortMode, type ContractTerms } from './contract';
 import { printSchedule } from './print';
 import { homeGroups, matches, owedNow, shopTotals, takenInMonth, takenOn } from './plan';
+import { inRange, rangeOf, type Period } from './period';
+import { groupPeople, inOrder, personKey } from './people';
+import { type ContactNote, type Feedback } from './notes';
+import { markRead, sendFeedback, writePromise, writeReminder } from './contacts';
 import { contractOf, newDraft, sameContract, type Draft } from './draft';
 import { isLegacy, isStaffRole, migrateLegacyAccount, tenantOf } from './accounts';
-import { Ask, Ic, Mini, Note, NotesCtx, StackDefs, useWide, type Question } from './ui/parts';
+import { Ask, Ic, Mini, NotesCtx, Sheet, StackDefs, useWide, type Question } from './ui/parts';
 import { Login } from './ui/Login';
 import { HomePhone, HomeWide, Picker } from './ui/Home';
-import { ClientsPhone, ClientsWide, OrderSheet, PAGE, STATUS, type ClientsProps, type Period, type StatusTab } from './ui/Clients';
-import { Accepted, ContractPhone, ContractSlab, fullName, type ContractProps } from './ui/Contract';
+import { ClientsPhone, ClientsWide, OrderSheet, PAGE, type ClientsProps, type StatusTab } from './ui/Clients';
+import { Accepted, ContractPhone, ContractSlab, type ContractProps } from './ui/Contract';
+import type { Report } from './files';
+import { ContactCtx, RemindSheet, waPhones, type Contact } from './ui/Remind';
+import type { ClientProps } from './ui/Client';
 import { ContractMenu, EditSheet } from './ui/Edit';
 import { NewContract } from './ui/New';
 import { PaySheet } from './ui/PaySheet';
 import { CashPhone, CashSlab, CashWide } from './ui/Cash';
 import type { ShopRow } from './ui/Shops';
 import { Help } from './ui/Help';
-import { EmptyClients, EmptySlab, EmptyWide, LoadingPhone, LoadingWide, More, Side, TabBar, Trouble, type Tab } from './ui/Shell';
+import { EmptyClients, EmptySlab, EmptyWide, LoadingPhone, LoadingWide, More, Opening, Page, Side, TabBar, Trouble, type Tab } from './ui/Shell';
 import { later } from './ui/later';
 import { inShort, inWords, NoPay, Refuse, TermBar, type TermProps } from './ui/Term';
-import { cap, longDate, NB, ROLE_SHORT, som, time } from './ui/words';
+import { cap, fullName, longDate, NB, ROLE_SHORT, som, time } from './ui/words';
 import { collection, doc, deleteDoc, onSnapshot, query, where, getDoc, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type OAuthCredential, type User } from 'firebase/auth';
 import { db, auth, handleFirestoreError, OperationType, changeContract, createContract, SaveError, loginToEmail, authPassword } from './firebase';
@@ -113,7 +120,7 @@ export default function App() {
   const wide = useWide();
   const [activeTab, setActiveTab] = useState<Tab>('home');
   // What is open for the chosen client: on a phone it covers the list, on a computer it stands on the right
-  const [view, setView] = useState<'list' | 'card' | 'done'>('list');
+  const [view, setView] = useState<'list' | 'card' | 'done' | 'client'>('list'); // client: the person with all of their contracts
   const [paying, setPaying] = useState(false);
   const [picker, setPicker] = useState<'pay' | 'remind' | 'find' | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -141,8 +148,23 @@ export default function App() {
 
   const [migrating, setMigrating] = useState(false);
 
+  // Client's card, analytics, reports and feedback: not needed to take a payment, so they come by themselves after the contracts
+  const [extra, setExtra] = useState<typeof import('./ui/extra') | null>(null);
+  const [extraLost, setExtraLost] = useState(false);
+  const loadExtra = () => { setExtraLost(false); import('./ui/extra').then(setExtra, (e) => { console.error('Screens not loaded', e); setExtraLost(true); }); };
+
+  // Reminders and promises. Null: the rules of the database do not know them yet, and nothing on the screen speaks of them
+  const [contacts, setContacts] = useState<Map<string, ContactNote> | null>(null);
+  const [feedback, setFeedback] = useState<Feedback[]>([]); // only the admin may read it
+  const [reminding, setReminding] = useState<string | null>(null); // number of the contract, so its window shows live data
+  const [promising, setPromising] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<{ c: ClientInstallment; entry: PaymentLogEntry } | null>(null);
+  const [writing, setWriting] = useState<Feedback['kind'] | null>(null);
+  const [letters, setLetters] = useState({ idea: '', problem: '' }); // what is typed stays after a refusal and a closed window
+
   // Installments state
   const [clients, setClients] = useState<ClientInstallment[]>([]);
+  const [spoiled, setSpoiled] = useState<string[]>([]);
   const [usersLoaded, setUsersLoaded] = useState(false);
   const [clientsLoaded, setClientsLoaded] = useState(false);
   const [serverLost, setServerLost] = useState(false);
@@ -231,6 +253,8 @@ export default function App() {
 
   // Sync users and clients with Firestore: admin sees everything, others only their shop (rules enforce the same)
   useEffect(() => {
+    setContacts(null);
+    setFeedback([]);
     if (!currentUser) {
       setUsers([]);
       setClients([]);
@@ -252,7 +276,12 @@ export default function App() {
     });
 
     const unsubscribeClients = onSnapshot(scoped('clients'), { includeMetadataChanges: true }, (snapshot) => {
-      const clientsList = snapshot.docs.map((d) => d.data() as ClientInstallment);
+      // The id of the document, not the one written inside: a page deletes and pays by it
+      const all = snapshot.docs.map((d) => ({ ...d.data(), id: d.id }) as ClientInstallment);
+      // Hidden only from the admin and never silently; the shop itself always gets every contract of its own
+      const isAdmin = currentUser.role === 'admin';
+      const clientsList = isAdmin ? all.filter(isReadable) : all;
+      setSpoiled(isAdmin ? all.filter((c) => !isReadable(c)).map((c) => c.id) : []);
       clientsList.sort((a, b) => b.id.localeCompare(a.id));
       setClients(clientsList);
       // Once loaded, a lost connection must not take the open card and the typed sum away: only warn about it
@@ -263,11 +292,26 @@ export default function App() {
       setDataLoadError(true);
     });
 
+    // A refusal here only means that reminders are not switched on yet: the contracts do not depend on it
+    const unsubscribeContacts = onSnapshot(scoped('contacts'), { includeMetadataChanges: true }, (snapshot) => {
+      setContacts((was) => (was || !snapshot.metadata.fromCache ? new Map(snapshot.docs.map((d) => [d.id, d.data() as ContactNote])) : was));
+    }, () => setContacts(null));
+
     return () => {
       unsubscribeUsers();
       unsubscribeClients();
+      unsubscribeContacts();
     };
   }, [currentUser, dataRetry]);
+
+  // shortcut: all messages at once, ask for the newest hundred when there are thousands of them
+  const readsFeedback = currentUser?.role === 'admin' && contacts !== null;
+  useEffect(() => {
+    if (!readsFeedback) return;
+    return onSnapshot(collection(db, 'feedback'), { includeMetadataChanges: true }, (snapshot) => setFeedback(snapshot.docs.map((d) => d.data() as Feedback)), (e) => console.error('Feedback subscription failed:', e));
+  }, [readsFeedback]);
+
+  useEffect(() => { if (usersLoaded && clientsLoaded && !extra) loadExtra(); }, [usersLoaded, clientsLoaded]);
 
   const shopLogin = (tenantId?: string) => users.find((u) => !isStaffRole(u.role) && tenantOf(u) === tenantId)?.login;
   // One entry per shop, even when a shop got a second login after a forgotten password
@@ -365,10 +409,8 @@ export default function App() {
   const [editing, setEditing] = useState<ClientInstallment | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
 
-  // Time & custom range analytics filter states
-  const [dateFilterType, setDateFilterType] = useState<'all' | 'week' | 'month' | 'year' | 'custom'>('all');
-  const [customStartDate, setCustomStartDate] = useState<string>('');
-  const [customEndDate, setCustomEndDate] = useState<string>('');
+  // One period for the list of clients, the analytics and the files
+  const [period, setPeriod] = useState<Period>({ type: 'all', from: '', to: '' });
 
   // Payment dynamic controls
   const [payAmount, setPayAmount] = useState<string>('');
@@ -520,6 +562,8 @@ export default function App() {
     setSearchTerm('');
     setSelectedTenantFilter('all');
     setDraft(null);
+    setLetters({ idea: '', problem: '' });
+    setPeriod({ type: 'all', from: '', to: '' });
     setHelpOut(false);
     setLogin(localStorage.getItem('installments-saved-login') || '');
     setPassword('');
@@ -574,6 +618,7 @@ export default function App() {
     if (off) return void tell('Договор не удалён', 'Нет связи с сервером. Повторите, когда она вернётся.');
     try {
       await deleteDoc(doc(db, 'clients', c.id));
+      if (contacts?.has(c.id)) deleteDoc(doc(db, 'contacts', c.id)).catch((e) => console.error('Marks of a deleted contract stayed', e));
       closeClientCard();
       setToast('Договор удалён');
     } catch (e) {
@@ -733,75 +778,8 @@ export default function App() {
   }, [clients, currentUser, selectedTenantFilter]);
 
   // The list and the reports also take the chosen period; the day and the till never depend on it
-  const tenantFilteredClients = useMemo(() => {
-    const baseClients = shopClients;
-    // Apply time-range filters (week, month, year, custom range)
-    const now = new Date();
-    return baseClients.filter(c => {
-      const createdAt = getClientCreatedAt(c);
-      
-      if (dateFilterType === 'week') {
-        const diffTime = now.getTime() - createdAt.getTime();
-        const diffDays = diffTime / (1000 * 60 * 60 * 24);
-        return diffDays >= 0 && diffDays <= 7;
-      }
-      
-      if (dateFilterType === 'month') {
-        const diffTime = now.getTime() - createdAt.getTime();
-        const diffDays = diffTime / (1000 * 60 * 60 * 24);
-        return diffDays >= 0 && diffDays <= 30;
-      }
-      
-      if (dateFilterType === 'year') {
-        const diffTime = now.getTime() - createdAt.getTime();
-        const diffDays = diffTime / (1000 * 60 * 60 * 24);
-        return diffDays >= 0 && diffDays <= 365;
-      }
-      
-      if (dateFilterType === 'custom') {
-        if (customStartDate) {
-          const start = new Date(customStartDate);
-          start.setHours(0, 0, 0, 0);
-          if (createdAt < start) return false;
-        }
-        if (customEndDate) {
-          const end = new Date(customEndDate);
-          end.setHours(23, 59, 59, 999);
-          if (createdAt > end) return false;
-        }
-        return true;
-      }
-      
-      return true; // 'all'
-    });
-  }, [shopClients, dateFilterType, customStartDate, customEndDate]);
-
-  const downloadReport = (kind: 'contracts' | 'debtors' | 'schedule' | 'payments') => {
-    const today = new Date();
-    const stamp = today.toISOString().slice(0, 10);
-    const shopName = (tenantId?: string) => shopLogin(tenantId) || '';
-    if (kind === 'payments') {
-      downloadCsv(`MobileCredit-принятые-платежи-${stamp}.csv`, paymentsReport(tenantFilteredClients, shopName));
-      return;
-    }
-    if (kind === 'schedule') {
-      downloadCsv(`MobileCredit-график-платежей-${stamp}.csv`, scheduleReport(tenantFilteredClients, shopName, today));
-      return;
-    }
-    const list = kind === 'debtors'
-      ? tenantFilteredClients.filter((c) => contractStatus(c, today).overdueCount > 0)
-      : tenantFilteredClients;
-    downloadCsv(`MobileCredit-${kind === 'debtors' ? 'должники' : 'договоры'}-${stamp}.csv`, contractsReport(list, shopName, today, currentUser?.role !== 'cashier'));
-  };
-
-  // Looks for contracts whose sums do not add up. All of them, whatever period is chosen; the file stays on this device.
-  const checkBalances = () => {
-    const all = shopClients;
-    const bad = all.filter((c) => balanceProblems(c).length > 0);
-    if (bad.length) downloadCsv(`MobileCredit-проверка-остатков-${new Date().toISOString().slice(0, 10)}.csv`, balanceReport(bad, (id) => shopLogin(id) || ''));
-    if (bad.length) tell(`Не сходится: ${bad.length}`, `Проверено договоров: ${all.length}. Список скачан файлом, сайт ничего не менял.`);
-    else tell('Остатки сходятся', `Проверено договоров: ${all.length}. Остатки сходятся с графиком и историей платежей.`);
-  };
+  const range = useMemo(() => rangeOf(period, new Date()), [period, new Date().toDateString()]);
+  const tenantFilteredClients = useMemo(() => shopClients.filter((c) => inRange(getClientCreatedAt(c), range)), [shopClients, range]);
 
   // 2. Search query filter applied on the isolated/active tenant dataset
   const [filteredClients, tabCount] = useMemo(() => {
@@ -826,38 +804,6 @@ export default function App() {
     setSearchTerm('');
   };
 
-  // 3. Compute detailed profit metrics / margins (total margins, earned margin, scheduled expected margin)
-  const marginMetrics = useMemo(() => {
-    let total = 0;
-    let earned = 0;
-    let expected = 0;
-    tenantFilteredClients.forEach((c) => {
-      const marginTotal = Math.round(c.phonePrice * (c.markupPercent / 100));
-      const totalCost = Math.round(c.phonePrice * (1 + c.markupPercent / 100));
-      
-      let marginEarned = 0;
-      if (c.totalRemaining === 0) {
-        // Fully ended contract represents 100% earned margin
-        marginEarned = marginTotal;
-      } else {
-        // Otherwise, calculate proportionally using payments labeled 'paid' in the schedule
-        const paidPaymentsAmount = c.payments
-          .filter((p) => p.status === 'paid')
-          .reduce((sum, p) => sum + p.amount, 0);
-        
-        marginEarned = totalCost > 0 ? Math.round((paidPaymentsAmount / totalCost) * marginTotal) : 0;
-        marginEarned = Math.max(0, Math.min(marginTotal, marginEarned));
-      }
-
-      const marginExpected = Math.max(0, marginTotal - marginEarned);
-
-      total += marginTotal;
-      earned += marginEarned;
-      expected += marginExpected;
-    });
-    return { total, earned, expected };
-  }, [tenantFilteredClients]);
-
   // What the new screens need
   const today = new Date();
   const isAdmin = currentUser?.role === 'admin';
@@ -867,7 +813,9 @@ export default function App() {
   // The owner is told about the subscription once there is one; a shop from before it is free forever
   const plan = currentUser?.role !== 'manager' ? undefined : term && term.kind !== 'free' ? inShort(term, bishkek(serverNow())) : tenants.map && (term || ways?.launched) ? '' : undefined;
   // The day and the till belong to one shop, so outside a shop the list of shops stands in their place
-  const tab: Tab = atShops && (activeTab === 'home' || activeTab === 'cash') ? 'shops' : (!atShops && activeTab === 'shops') || (activeTab === 'plan' && !plan) ? 'home' : activeTab;
+  const tab: Tab = !atShops && (activeTab === 'shops' || activeTab === 'feedback') || activeTab === 'plan' && !plan ? 'home'
+    : atShops && (activeTab === 'home' || activeTab === 'cash') || activeTab === 'feedback' && !readsFeedback ? 'shops'
+    : activeTab === 'analytics' && !seesMarkup ? 'reports' : activeTab;
 
   // The accepted payment as the server has it now; if another device cancelled it, there is nothing to show
   const paidContract = accepted && (clients.find((c) => c.id === accepted.saved.id && c.paymentLog?.some((e) => e.id === accepted.entryId)) ?? accepted.saved);
@@ -880,6 +828,31 @@ export default function App() {
     return (g.today[0] ?? g.late[0] ?? g.week[0])?.c ?? null;
   }, [shopClients]);
   const shown = selectedClient ?? (!wide ? null : tab === 'home' ? firstOfDay : tab === 'clients' ? filteredClients[0] ?? null : null);
+
+  // Contracts of one person. Shops are never mixed: the number of the shop is a part of the key
+  const everybody = useMemo(() => groupPeople(clients), [clients]);
+  const contractsOf = (c: ClientInstallment) => {
+    const all = everybody.get(personKey(c)) ?? [];
+    return all.some((x) => x.id === c.id) ? all : [...all, c]; // a contract just created is not in the list yet
+  };
+  const contact: Contact = {
+    today, notes: contacts, canWrite: canPay, off,
+    many: (c) => contractsOf(c).length,
+    shop: (c) => shopLogin(c.tenantId) || '',
+    onClient: (c) => { setSelectedClient(c); setPaying(false); setView('client'); if (!wide) window.scrollTo({ top: 0, behavior: 'instant' }); },
+    onRemind: (c) => setReminding(c.id),
+    onPromise: (c) => { setReminding(null); setPromising(c.id); },
+    onReceipt: (c, entry) => setReceipt({ c, entry }),
+  };
+  const byId = (id: string | null) => (id && (clients.find((c) => c.id === id) ?? (created?.id === id ? created : null))) || null;
+  const remindingNow = byId(reminding), promisingNow = byId(promising);
+  // WhatsApp opens by the link itself; the mark is written beside it and never stands in its way
+  const reminded = (c: ClientInstallment) => {
+    setTimeout(() => setReminding(null)); // the link must stay on the page until the press is over
+    if (!contacts || !canPay || !c.tenantId || off) return;
+    writeReminder(c, currentUser!.login).then(() => setToast('Напоминание отмечено'), (e) => { console.error('Reminder not saved', e); setToast('Отметка о напоминании не записалась'); });
+  };
+  const read = (x: Feedback) => markRead(x.id).then(() => { setToast('Отмечено прочитанным'); return true; }, (e) => { console.error('Feedback not marked', e); setToast('Не отмечено: сервер не ответил'); return false; });
 
   const openPerson = (c: ClientInstallment) => openClient(c, !wide && canPay && !isShut(c.tenantId) && c.totalRemaining > 0 && just?.id !== c.id ? 'pay' : 'card');
   // The first days of a shop: few contracts and nobody to wait for yet. "Остальное потом" is remembered by this device.
@@ -901,18 +874,21 @@ export default function App() {
     <Accepted c={paidContract} entry={paidEntry} earlier={accepted.earlier} today={today} slab={wide}
       onBack={wide ? () => setView('card') : closeClientCard} onUndo={() => handleUndoPayment(paidContract, paidEntry.id)} />
   );
+  const clientProps = (c: ClientInstallment): ClientProps => ({
+    c, list: inOrder(contractsOf(c), today, getClientCreatedAt), today, signedOn: getClientCreatedAt, shop: shopOf?.(c), canPay,
+    onOpen: (x) => openClient(x, 'card'), onPay: (x) => openClient(x, 'pay'), onRemind: contact.onRemind, onBack: () => openClient(c, 'card'),
+  });
   // Whose data is on the screen
   const here = isAdmin && !atShops ? shopName(selectedTenantFilter) : shopLogin(currentUser?.tenantId) || currentUser?.login || '';
   const home = {
     clients: shopClients, today, title: here, just, selected: shown?.id, canPay, canEdit, shopOf,
     onPerson: openPerson, onPick: (k: 'pay' | 'remind' | 'find') => (k === 'pay' && shut ? setRefused({ what: 'pay', shop: atShop }) : setPicker(k)), onNew: openNew, onHelp: () => goTab('help'), onAll: (k: 'late' | 'today' | 'week') => showTab(k === 'late' ? 'overdue' : k),
-    onReports: () => goTab('reports'), onSearch: (term: string) => { showTab('all'); setSearchTerm(term); },
+    onAnalytics: seesMarkup ? () => goTab('analytics') : undefined, onReports: () => goTab('reports'), onSearch: (term: string) => { showTab('all'); setSearchTerm(term); },
   };
   const cash = { clients: shopClients, today, onPerson: (c: ClientInstallment) => { if (wide) setActiveTab('home'); openClient(c, 'card'); } };
 
   const pickSort = (m: SortMode) => { setSortMode(m); setRows(PAGE); localStorage.setItem('mc-sort', m); };
-  const pickPeriod = (p: Period) => { setDateFilterType(p.type); setCustomStartDate(p.from); setCustomEndDate(p.to); setRows(PAGE); setSelectedClient(null); };
-  const period: Period = { type: dateFilterType, from: customStartDate, to: customEndDate };
+  const pickPeriod = (p: Period) => { setPeriod(p); setRows(PAGE); setSelectedClient(null); setView('list'); };
   const list: ClientsProps = {
     list: filteredClients, counts: tabCount, tab: clientStatusTab, term: searchTerm, sort: sortMode, period, shown: rows, today, signedOn: getClientCreatedAt, shopOf, selected: shown?.id,
     onTab: (t) => { setClientStatusTab(t); setRows(PAGE); setSelectedClient(null); },
@@ -949,7 +925,9 @@ export default function App() {
   const staffHere = isAdmin && !atShops ? users.filter((u) => tenantOf(u) === selectedTenantFilter) : users;
   const people = currentUser && { users: staffHere, me: currentUser, wide, onAdd: () => setAdding(true), onDelete: handleDeleteUserAccount, onPassword: () => setChangingPassword(true),
     ...(currentUser.role === 'manager' && ways?.launched && { onMail: () => setMailing(currentUser.login) }) };
-  const nav = currentUser && { tab, role: currentUser.role, atShops, onTab: goTab, onNew: canEdit ? openNew : undefined, plan };
+  const fresh = readsFeedback ? feedback.filter((x) => !x.readAt).length : 0;
+  const nav = currentUser && { tab, role: currentUser.role, atShops, fresh, onTab: goTab, onNew: canEdit ? openNew : undefined, plan };
+  const talk = contacts && !atShops ? setWriting : undefined; // the admin outside a shop reads messages instead of writing them
 
   const atHome = tab === 'home' && (wide || view === 'list');
   const notes = (
@@ -957,197 +935,9 @@ export default function App() {
       {isAdmin && !atShops && <p className={atHome && term ? 'strip up' : 'strip'} id="shop_strip"><Ic n="shop" s={22} /><span>Вы смотрите магазин <b>{here}</b></span><button type="button" className="lnk" id="btn_leave_shop" onClick={() => enterShop('all')}>Выйти к{NB}списку</button></p>}
       {isAdmin && atHome && term && <p className="strip term" id="term_admin"><Ic n="cal" s={22} /><span>{cap(inWords(term, bishkek(serverNow())))}</span><button type="button" className="lnk" id="btn_admin_term" onClick={aboutTerm!.onPlan}>Изменить срок</button></p>}
       {atHome && aboutTerm && !(starting && term?.kind === 'trial' && term.left > 0) && <TermBar {...aboutTerm} />}
+      {atShops && spoiled.length > 0 && <p className="note off" id="spoiled_block"><Ic n="warn" /><span><b>Скрыто испорченных договоров: {spoiled.length}</b><br />Номера: {spoiled.join(', ')}</span></p>}
       {off && currentUser && <p className="note off net" role="status"><Ic n="off" /><span><b>Нет связи с сервером</b><br />{tab === 'new' ? 'Договор можно будет создать, когда она вернётся.' : 'На экране последние загруженные данные, новые платежи не запишутся, пока связь не вернётся.'}</span></p>}
     </>
-  );
-
-  /* The reports are still in the old look: their new one is being drawn */
-  const periodBar = (
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-stone-50 p-3 rounded-xl border border-stone-200/60 text-xs shadow-xxs">
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                  <span className="font-bold text-stone-500 uppercase tracking-wider text-[10px]">Период создания:</span>
-                  <div className="flex flex-wrap gap-1 p-0.5 bg-stone-200/60 rounded-lg">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDateFilterType('all');
-                        setSelectedClient(null);
-                      }}
-                      className={`px-3 py-1 py-1.5 rounded-md font-sans font-bold transition-all text-[11px] cursor-pointer ${
-                        dateFilterType === 'all'
-                          ? 'bg-stone-900 text-stone-50 shadow-xxs'
-                          : 'text-stone-600 hover:text-stone-900'
-                      }`}
-                    >
-                      Все время
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDateFilterType('week');
-                        setSelectedClient(null);
-                      }}
-                      className={`px-3 py-1 py-1.5 rounded-md font-sans font-bold transition-all text-[11px] cursor-pointer ${
-                        dateFilterType === 'week'
-                          ? 'bg-stone-900 text-stone-50 shadow-xxs'
-                          : 'text-stone-600 hover:text-stone-900'
-                      }`}
-                    >
-                      Неделя
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDateFilterType('month');
-                        setSelectedClient(null);
-                      }}
-                      className={`px-3 py-1 py-1.5 rounded-md font-sans font-bold transition-all text-[11px] cursor-pointer ${
-                        dateFilterType === 'month'
-                          ? 'bg-stone-900 text-stone-50 shadow-xxs'
-                          : 'text-stone-600 hover:text-stone-900'
-                      }`}
-                    >
-                      Месяц
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDateFilterType('year');
-                        setSelectedClient(null);
-                      }}
-                      className={`px-3 py-1 py-1.5 rounded-md font-sans font-bold transition-all text-[11px] cursor-pointer ${
-                        dateFilterType === 'year'
-                          ? 'bg-stone-900 text-stone-50 shadow-xxs'
-                          : 'text-stone-600 hover:text-stone-900'
-                      }`}
-                    >
-                      Год
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDateFilterType('custom');
-                        setSelectedClient(null);
-                      }}
-                      className={`px-3 py-1.5 rounded-md font-sans font-bold transition-all text-[11px] cursor-pointer ${
-                        dateFilterType === 'custom'
-                          ? 'bg-stone-900 text-stone-50 shadow-xxs'
-                          : 'text-stone-600 hover:text-stone-900'
-                      }`}
-                    >
-                      Выбрать период
-                    </button>
-                  </div>
-                </div>
-
-                {dateFilterType === 'custom' && (
-                  <div className="flex flex-wrap items-center gap-2.5 animate-fadeIn font-medium text-stone-600">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] font-bold text-stone-400">С:</span>
-                      <input
-                        type="date"
-                        value={customStartDate}
-                        onChange={(e) => {
-                          setCustomStartDate(e.target.value);
-                          setSelectedClient(null);
-                        }}
-                        className="px-2.5 py-1.5 border border-stone-200 rounded-lg text-xs font-semibold focus:outline-none focus:border-stone-950 font-mono bg-white shadow-xxs cursor-pointer"
-                      />
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] font-bold text-stone-400">По:</span>
-                      <input
-                        type="date"
-                        value={customEndDate}
-                        onChange={(e) => {
-                          setCustomEndDate(e.target.value);
-                          setSelectedClient(null);
-                        }}
-                        className="px-2.5 py-1.5 border border-stone-200 rounded-lg text-xs font-semibold focus:outline-none focus:border-stone-950 font-mono bg-white shadow-xxs cursor-pointer"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-  );
-  const reports = (
-    <div className="p-4 max-w-4xl w-full flex flex-col gap-4" id="reports_view">
-      <h1 className="text-xl font-bold">Отчёты</h1>
-      {periodBar}
-              {/* Portfolio Summary Widgets (Highly Requested UX Improvement) */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1 border-t border-stone-100">
-                <div className="bg-stone-50/60 p-3 rounded-xl border border-stone-150/40 text-left">
-                  <span className="text-[10px] text-stone-450 font-bold uppercase tracking-wider block">Договоров</span>
-                  <p className="text-base sm:text-lg font-mono font-bold text-stone-900 mt-0.5">{tenantFilteredClients.length}</p>
-                </div>
-                <div className="bg-stone-50/60 p-3 rounded-xl border border-stone-150/40 text-left">
-                  <span className="text-[10px] text-stone-450 font-bold uppercase tracking-wider block">Активных</span>
-                  <p className="text-base sm:text-lg font-mono font-bold text-stone-900 mt-0.5">
-                    {tenantFilteredClients.filter(c => c.totalRemaining > 0).length}
-                  </p>
-                </div>
-                <div className="bg-stone-900 p-3 rounded-xl text-left text-white col-span-2 sm:col-span-1">
-                  <span className="text-[10px] text-stone-300 font-bold uppercase tracking-wider block">Остаток долга</span>
-                  <p className="text-base sm:text-lg font-mono font-bold text-stone-50 mt-0.5 truncate">
-                    {tenantFilteredClients.reduce((sum, c) => sum + c.totalRemaining, 0).toLocaleString()} сом
-                  </p>
-                </div>
-                <div className="bg-emerald-50/70 p-3 rounded-xl border border-emerald-100 text-left col-span-2 sm:col-span-1">
-                  <span className="text-[10px] text-emerald-700 font-bold uppercase tracking-wider block">Закрытых</span>
-                  <p className="text-base sm:text-lg font-mono font-bold text-emerald-800 mt-0.5">
-                    {tenantFilteredClients.filter(c => c.totalRemaining === 0).length}
-                  </p>
-                </div>
-              </div>
-              {seesMarkup && <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-dotted border-stone-200">
-                <div className="bg-emerald-50/30 p-3 rounded-xl border border-emerald-100 text-left">
-                  <span className="text-[10px] text-emerald-800 font-bold uppercase tracking-wider block">Общая маржа (наценка)</span>
-                  <p className="text-base sm:text-lg font-mono font-bold text-emerald-900 mt-0.5">
-                    {marginMetrics.total.toLocaleString()} сом
-                  </p>
-                  <span className="text-[9px] text-stone-400 block mt-0.5 font-medium">Общий потенциальный доход</span>
-                </div>
-                <div className="bg-emerald-600 p-3 rounded-xl text-left text-emerald-50 shadow-xs">
-                  <span className="text-[10px] text-emerald-200 font-bold uppercase tracking-wider block">Уже заработано (выплачено)</span>
-                  <p className="text-base sm:text-lg font-mono font-bold text-white mt-0.5">
-                    {marginMetrics.earned.toLocaleString()} сом
-                  </p>
-                  <span className="text-[9px] text-emerald-200/80 block mt-0.5 font-medium">Списанная доля наценки</span>
-                </div>
-                <div className="bg-stone-50 p-3 rounded-xl border border-stone-200/80 text-left">
-                  <span className="text-[10px] text-stone-550 font-bold uppercase tracking-wider block">Ожидается заработать</span>
-                  <p className="text-base sm:text-lg font-mono font-bold text-stone-850 mt-0.5">
-                    {marginMetrics.expected.toLocaleString()} сом
-                  </p>
-                  <span className="text-[9px] text-stone-400 block mt-0.5 font-medium">Маржа в активных договорах</span>
-                </div>
-              </div>}
-              {/* Reports for the legal department: CSV for Excel, same period and shop as on screen */}
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-dotted border-stone-200 text-xs" id="legal_reports">
-                <span className="font-bold text-stone-500 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
-                  <Ic n="file" s={16} />
-                  Отчёт для юристов (Excel):
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  <button type="button" onClick={() => downloadReport('contracts')} className="px-3 py-1.5 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg font-bold text-stone-700 cursor-pointer" id="btn_report_contracts">
-                    Все договоры
-                  </button>
-                  <button type="button" onClick={() => downloadReport('debtors')} className="px-3 py-1.5 bg-white hover:bg-red-50 border border-stone-200 rounded-lg font-bold text-red-700 cursor-pointer" id="btn_report_debtors">
-                    Только должники
-                  </button>
-                  <button type="button" onClick={() => downloadReport('schedule')} className="px-3 py-1.5 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg font-bold text-stone-700 cursor-pointer" id="btn_report_schedule">
-                    График платежей
-                  </button>
-                  <button type="button" onClick={() => downloadReport('payments')} className="px-3 py-1.5 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg font-bold text-stone-700 cursor-pointer" id="btn_report_payments">
-                    Принятые платежи
-                  </button>
-                  {canEdit && <button type="button" onClick={checkBalances} className="px-3 py-1.5 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg font-bold text-stone-700 cursor-pointer" id="btn_check_balances">
-                    Проверка остатков
-                  </button>}
-                </div>
-                <span className="text-[10px] text-stone-400">Учитывает выбранный период{currentUser?.role === 'admin' ? ' и магазин' : ''}</span>
-              </div>
-    </div>
   );
 
   const screen = () => {
@@ -1157,7 +947,7 @@ export default function App() {
           onAgain={(who, pass) => enter(auth, who, pass)} onForgot={(who) => { leaveJoin(who); setAside('forgot'); }} onDemo={openDemo} onDone={handleOpenedShop} />
       );
     }
-    if (!authReady) return <div className="flex-1" />;
+    if (!authReady) return null;
     if (profileLoadError) {
       return <Trouble title="Не удалось загрузить профиль" text="Вход сохранён. Проверьте соединение и повторите загрузку, пароль вводить заново не нужно." onRetry={() => { setAuthReady(false); setProfileRetry((n) => n + 1); }} onExit={() => { setProfileLoadError(false); handleLogout(); }} />;
     }
@@ -1175,7 +965,16 @@ export default function App() {
     // The settings are offered where they can work: the new rules let the admin read the terms, and the server has answered
     const shopsList = <Shops shops={shopRows} wide={wide} today={bishkek(serverNow())} onShop={enterShop} onAll={() => goTab('clients')} onTerm={setTermShop} onSettings={tenants.map && ways ? () => setNewShops(true) : undefined} />;
     const logins = atShops ? <Logins {...people} moving={migrating} onMove={handleMigrateAll} /> : <Staff {...people} onBack={() => goTab('more')} />;
-    const help = <Help wide={wide} onBack={() => goTab('more')} />;
+    const help = <Help wide={wide} marks={!!contacts} earnings={seesMarkup} onTalk={talk} onBack={() => goTab('more')} />;
+    const opening = <Opening lost={extraLost} onRetry={loadExtra} />;
+    const fileShop = (tenantId?: string) => shopLogin(tenantId) || '';
+    const files = { clients: shopClients, book: tenantFilteredClients, range, period, today, wide, onPeriod: pickPeriod, onFile: (kind: Report) => extra!.saveReport(kind, shopClients, tenantFilteredClients, range, fileShop, seesMarkup), onBack: () => goTab('more') };
+    const more = tab !== 'analytics' && tab !== 'reports' && tab !== 'feedback' ? null
+      : !extra ? (wide ? <main className="mc dm">{opening}</main> : <Page title={{ analytics: 'Аналитика', reports: 'Отчёты', feedback: 'Отзывы' }[tab]} onBack={files.onBack}>{opening}</Page>)
+      : tab === 'analytics' ? <extra.Analytics {...files} signedOn={getClientCreatedAt} shopOf={shopOf} />
+      : tab === 'reports' ? <extra.Reports {...files} cashier={!seesMarkup} onCheck={canEdit ? () => extra.checkBalances(shopClients, fileShop) : undefined} />
+      : <extra.FeedbackList list={feedback} shopOf={shopName} today={today} wide={wide} onRead={read} onBack={files.onBack} />;
+
     const subscription = tab === 'plan' && tenant && term && (
       <Plan wide={wide} tenant={tenant} term={term} ways={ways} bill={bill} onForget={forgetBill} onBack={() => goTab('more')} onHome={() => goTab('home')} onSay={setToast} />
     );
@@ -1185,21 +984,22 @@ export default function App() {
     );
 
     if (wide) {
-      const right = (tab === 'home' && !welcome) || tab === 'cash' || tab === 'clients', starts = blank && (tab === 'home' || tab === 'clients');
+      const right = (tab === 'home' && !welcome) || tab === 'cash' || tab === 'clients', person = view === 'client' && selectedClient, starts = blank && (tab === 'home' || tab === 'clients');
       return (
-        <div className={loading || right || welcome || tab === 'plan' || tab === 'shops' || tab === 'new' || (tab === 'users' && !atShops) ? 'desk' : 'desk two'}>
-          <Side {...nav} {...exits} who={currentUser.login} />
+        <div className="desk">
+          <Side {...nav} {...exits} reads={readsFeedback} who={currentUser.login} />
           {loading ? <LoadingWide online={online} /> : welcome ? welcome : starts ? <EmptyWide {...first} /> : tab === 'home' ? <HomeWide {...home} /> : tab === 'cash' ? <CashWide {...cash} /> : tab === 'clients' ? <ClientsWide {...list} />
-            : tab === 'plan' ? subscription : tab === 'shops' ? shopsList : tab === 'users' ? logins : tab === 'help' ? help : form || <main>{notes}{reports}</main>}
+            : tab === 'plan' ? subscription : tab === 'shops' ? shopsList : tab === 'users' ? logins : tab === 'help' ? help : more || form}
           {!loading && right && (
-            <aside className="mc sl" aria-label={tab !== 'cash' && shown ? 'Договор' : 'Сегодня'}>
-              {doneScreen || (starts ? <EmptySlab /> : tab !== 'cash' && shown ? <ContractSlab key={shown.id} {...contractProps(shown)} /> : <CashSlab {...cash} />)}
+            <aside className="mc sl" aria-label={tab !== 'cash' && shown ? person ? 'Клиент' : 'Договор' : 'Сегодня'}>
+              {doneScreen || (person ? extra ? <extra.ClientSlab {...clientProps(person)} /> : <div className="slab blue">{opening}</div> : (starts ? <EmptySlab /> : tab !== 'cash' && shown ? <ContractSlab key={shown.id} {...contractProps(shown)} /> : <CashSlab {...cash} />))}
             </aside>
           )}
         </div>
       );
     }
     if (doneScreen) return doneScreen;
+    if (view === 'client' && selectedClient) return extra ? <extra.ClientPhone {...clientProps(selectedClient)} /> : <Page title="Клиент" onBack={() => setView('card')}>{opening}</Page>;
     if (view === 'card' && selectedClient) return <ContractPhone key={selectedClient.id} {...contractProps(selectedClient)} />;
     if (!loading && form) return form;
     if (!loading && subscription) return subscription;
@@ -1212,8 +1012,8 @@ export default function App() {
           : tab === 'cash' ? <div className="mc phone"><CashPhone {...cash} /></div>
           : tab === 'clients' ? (blank ? <EmptyClients {...first} /> : <ClientsPhone {...list} />)
           : tab === 'shops' ? shopsList : tab === 'users' ? logins : tab === 'help' ? help
-          : tab === 'more' ? <More role={nav.role} atShops={atShops} plan={plan} mail={people.onMail && ((auth.currentUser && mailOf(auth.currentUser)) ?? '')} onMail={people.onMail} onTab={goTab} {...exits} who={currentUser.login} shop={here} live={live} shut={shopClients.length - live} shops={shopRows.length} logins={staffHere.length - (isAdmin ? 0 : 1)} />
-          : <div className="was"><div className="mc">{notes}</div>{reports}</div>}
+          : tab === 'more' ? <More role={nav.role} atShops={atShops} plan={plan} mail={people.onMail && ((auth.currentUser && mailOf(auth.currentUser)) ?? '')} onMail={people.onMail} fresh={fresh} reads={readsFeedback} onTalk={talk} onTab={goTab} {...exits} who={currentUser.login} shop={here} live={live} shut={shopClients.length - live} shops={shopRows.length} logins={staffHere.length - (isAdmin ? 0 : 1)} />
+          : more}
         <TabBar {...nav} />
       </>
     );
@@ -1221,13 +1021,14 @@ export default function App() {
 
   const editingNow = editing && (clients.find((c) => c.id === editing.id) ?? editing);
   return (
+    <ContactCtx.Provider value={contact}>
     <NotesCtx.Provider value={notes}>
       <div className={shut ? 'app shut4' : 'app'}>
         <StackDefs />
         {saving && <div className="mc busy">{!paying && !editing && tab !== 'new' && <p role="status"><span className="spin" />Записываем</p>}</div>}
         {screen()}
 
-        {picker && <Picker kind={picker} clients={shopClients} today={today} shopOf={shopOf} onClose={() => setPicker(null)} onPerson={(c) => openClient(c, picker === 'pay' ? 'pay' : 'card')} />}
+        {picker && <Picker kind={picker} clients={shopClients} today={today} shopOf={shopOf} onClose={() => setPicker(null)} onPerson={(c) => { if (picker !== 'remind') return openClient(c, picker === 'pay' ? 'pay' : 'card'); setPicker(null); waPhones(c).length ? setReminding(c.id) : openClient(c, 'card'); }} />}
         {refused && aboutShop(refused.shop) && <Refuse {...aboutShop(refused.shop)!} what={refused.what} onClose={() => setRefused(null)} />}
         {ordering && <OrderSheet sort={sortMode} period={period} count={filteredClients.length} onSort={pickSort} onPeriod={pickPeriod} onClose={() => setOrdering(false)} />}
         {menuOpen && selectedClient && (
@@ -1243,6 +1044,11 @@ export default function App() {
         {editingNow && <EditSheet c={editingNow} today={today} saving={saving} error={editError} onSave={handleEdit} onClose={() => setEditing(null)} />}
         {adding && currentUser && <NewLogin users={users} shops={draftShops} tenant={isAdmin ? selectedTenantFilter : currentUser.tenantId!} onClose={() => setAdding(false)} />}
         {changingPassword && currentUser && <PasswordSheet who={currentUser.login} onDone={() => { setChangingPassword(false); setToast('Пароль изменён'); }} onClose={() => setChangingPassword(false)} />}
+        {remindingNow && <RemindSheet c={remindingNow} onGone={() => reminded(remindingNow)} onClose={() => setReminding(null)} />}
+        {promisingNow && extra && <extra.PromiseSheet c={promisingNow} onSave={(day) => writePromise(promisingNow, day, currentUser!.login)} onClose={(done) => { setPromising(null); if (done) setToast(done); }} />}
+        {receipt && extra && <extra.ReceiptSheet c={receipt.c} entry={receipt.entry} onClose={() => setReceipt(null)} />}
+        {writing && extra && <extra.FeedbackSheet kind={writing} text={letters[writing]} off={off} onText={(t) => setLetters((l) => ({ ...l, [writing]: t }))} onSend={(t) => sendFeedback(writing, t, currentUser!)} onClose={() => setWriting(null)} />}
+        {!extra && (promisingNow || receipt || writing) && <Sheet label="Открываем" onClose={() => { setPromising(null); setReceipt(null); setWriting(null); }}><Opening lost={extraLost} onRetry={loadExtra} /></Sheet>}
         {termShop && currentUser && tenants.map?.get(termShop) && <ShopTerm name={shopName(termShop)} tenant={tenants.map.get(termShop)!} by={currentUser.login} onSaid={setToast} onClose={() => setTermShop(null)} />}
         {newShops && currentUser && <NewShops ways={ways} onSaid={setToast} onClose={() => setNewShops(false)} />}
         {/* Lives longer than the sign-in: the opened letter ends it, and the window says why */}
@@ -1258,5 +1064,6 @@ export default function App() {
         <div role="status">{toast && <p className="mc toast">{toast}</p>}</div>
       </div>
     </NotesCtx.Provider>
+    </ContactCtx.Provider>
   );
 }

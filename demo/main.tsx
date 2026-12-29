@@ -28,7 +28,7 @@ document.addEventListener('click', (e) => {
   if ((e.target as Element).closest?.('#btn_demo_signin')) { e.preventDefault(); e.stopPropagation(); return chooser(); }
   if (SITE && (e.target as Element).closest?.('#btn_add_client_trigger')) say('Это демо: договор исчезнет, когда вы закроете страницу.');
   const off = OFF.find(([sel]) => (e.target as Element).closest?.(sel));
-  if (off) { e.preventDefault(); e.stopPropagation(); say(off[1]); }
+  if (off) { e.preventDefault(); say(off[1]); }
 }, true);
 window.open = () => { say('Откроет лист для печати. В пробе печать выключена.'); return { document: { write() {}, close() {} }, focus() {}, print() {} } as unknown as Window; };
 const click = HTMLAnchorElement.prototype.click;

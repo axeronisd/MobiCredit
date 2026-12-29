@@ -1,5 +1,5 @@
 /* MobileCredit: the look approved on 29.12.2026. Phone first, computer from 1000px.
-   Rules by tag work only inside .mc, so that the screens not redrawn yet keep their own look. */
+   Rules by tag work only inside .mc. */
 :root{
   --blue:#0a46dc; --blue2:#083ab8; --blue3:#062e94; --deep:6,26,120; --ice:#eef3ff; --ice2:#dfe9ff; --pale:#dde8ff;
   --ink:#0a1233; --mut:#4a5573; --line:#e3e9f5; --edge:#7682a0;
@@ -274,7 +274,6 @@
 
 /* ================= для настоящего сервиса ================= */
 .app{min-height:100dvh;background:#fff;color:var(--ink)}
-.app .was,.desk>main:not(.mc){background:#f6f6f9;color:#1c1917} .was{padding-bottom:84px;min-height:100dvh}
 .busy{position:fixed;inset:0;z-index:60;cursor:wait} .busy p{position:absolute;left:50%;top:18px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:12px 18px;border-radius:14px;background:var(--ink);color:#fff;animation:late .2s .4s both} @keyframes late{from{opacity:0}}
 .tx{margin:4px 4px 16px;max-width:60ch}
 
@@ -310,8 +309,8 @@
 .tbl .gm td{border:0!important} .tbl .gm .lnk{font-weight:500} .tbl .gm .lnk::after{display:none} .tbl .gm:hover td{background:none!important}
 .side nav a{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:12px;font-weight:500;letter-spacing:-.01em;color:var(--mut)} .shop small{display:block;color:var(--mut);font-size:14px} .shop b{overflow-wrap:anywhere}
 @media (hover:hover){.side nav a:hover{background:var(--ice);color:var(--ink)}}
-.desk.two{grid-template-columns:218px minmax(0,1fr)}
-@media (max-width:1430px) and (min-width:1000px){.desk.two{grid-template-columns:92px minmax(0,1fr)} .side nav a{flex-direction:column;justify-content:center;gap:4px;padding:6px 2px;font-size:13px;line-height:1.15;min-height:56px} .shop small{display:none}}
+.desk:has(>main:last-child){grid-template-columns:218px minmax(0,1fr)} /* no blue column */
+@media (max-width:1430px) and (min-width:1000px){.desk:has(>main:last-child){grid-template-columns:92px minmax(0,1fr)} .side nav a{flex-direction:column;justify-content:center;gap:4px;padding:6px 2px;font-size:13px;line-height:1.15;min-height:56px} .shop small{display:none}}
 @media (min-width:1600px){.ppl th:nth-child(1){width:26%}}
 @media (max-width:1290px) and (min-width:1000px){.tbl.ppl{table-layout:auto} .ppl td:first-child{width:100%;max-width:0} .ppl th:nth-child(n){width:auto} .ppl td:first-child small{overflow:hidden;text-overflow:ellipsis} .slab .btn.xl{font-size:17px;padding-inline:8px;letter-spacing:-.02em} .slab .pk button{font-size:14px;letter-spacing:-.03em}}
 .day .big.seven{font-size:42px} @media (max-width:379px){.day .big.seven{font-size:38px}} .sum1 .big.seven{font-size:40px;white-space:normal} .sheet dd{white-space:nowrap}
@@ -327,7 +326,7 @@
 .col{max-width:720px} .srt{padding:0;font-weight:600} .sm{font-size:15px} .full{width:100%;margin-top:4px}
 .all{padding:0 4px;gap:4px;font-weight:600}
 .strip{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:4px 6px 4px 14px;border-radius:14px;background:var(--ice2);font-size:15px;line-height:1.3} .strip span{flex:1;min-width:0;overflow-wrap:anywhere} .strip .ic{color:var(--blue)} .strip .lnk{padding:0 8px;font-weight:600}
-.note.off{margin:0 0 12px;padding:12px 14px;font-size:15px}
+.note span{min-width:0;overflow-wrap:anywhere} .note.off{margin:0 0 12px;padding:12px 14px;font-size:15px}
 .cashp>.strip,.cashp>.note.off{margin:8px 16px 12px}
 .toast{pointer-events:none;width:max-content;animation:up .18s ease-out}
 

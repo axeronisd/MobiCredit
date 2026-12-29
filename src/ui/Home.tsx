@@ -1,14 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import type { ClientInstallment, PaymentLogEntry } from '../types';
 import { contractStatus, parseDot } from '../report';
-import { phonesOf, reminderText, waNumber } from '../contract';
 import { draw } from '../stack';
 import { homeGroups, matches, owedNow, paidCount, stillOwed, sumOf, takenInMonth, takenOn, type GroupKey, type Person, type Taken } from '../plan';
-import { fullName, waLink } from './Contract';
 import { Bars, MonthHead } from './Cash';
 import { EmptyPhone, EmptyWide } from './Shell';
+import { NoteLine } from './Remind';
 import { Ic, Mark, Mini, Notes, OkDot, Sheet, SheetHead, StackView, type IconName } from './parts';
-import { count, daysWord, longDate, NB, pays, people, shortDate, som, WEEKDAY } from './words';
+import { count, daysWord, fullName, longDate, pays, people, shortDate, som, WEEKDAY } from './words';
 
 export const GROUPS: [GroupKey, string, string][] = [['late', 'Просрочка', 'Вся просрочка'], ['today', 'Платят сегодня', 'Все, кто платит сегодня'], ['week', 'Ближайшие дни', 'Все ближайшие дни']];
 
@@ -21,22 +20,15 @@ function About({ p, today }: { p: Person; today: Date }) {
   return <>{longDate(nextDate(c))}, {c.phoneModel}</>;
 }
 
-export function Row({ p, today, shop, onOpen, href }: { p: Person; today: Date; shop?: string; onOpen: () => void; href?: string }) {
-  const inside = (
-    <>
+export const Row = ({ p, today, shop, onOpen }: { p: Person; today: Date; shop?: string; onOpen: () => void }) => (
+  <li>
+    <button type="button" className="row" id={`client_card_${p.c.id}`} onClick={onOpen}>
       <Mini c={p.c} today={today} size={1.12} settled={!!p.done} />
-      <span className="who"><b>{fullName(p.c)}</b><small><About p={p} today={today} />{shop && <>, {shop}</>}</small></span>
+      <span className="who"><b>{fullName(p.c)}</b><small><About p={p} today={today} />{shop && <>, {shop}</>}</small>{!p.done && <NoteLine c={p.c} />}</span>
       <span className="amt">{som(p.done ?? p.owed)}</span>
-    </>
-  );
-  return (
-    <li>
-      {href
-        ? <a className="row" href={href} target="_blank" rel="noopener noreferrer" onClick={onOpen}>{inside}</a>
-        : <button type="button" className="row" id={`client_card_${p.c.id}`} onClick={onOpen}>{inside}</button>}
-    </li>
-  );
-}
+    </button>
+  </li>
+);
 
 const GroupHead = ({ k, title, list }: { k: GroupKey; title: string; list: Person[] }) => (
   <header><h2 className={k === 'late' ? 'red' : ''}>{title}</h2><span>{people(list.length)}</span><span className="tot">{som(stillOwed(list))}</span></header>
@@ -66,6 +58,7 @@ export interface HomeProps {
   onPick: (kind: 'pay' | 'remind' | 'find') => void;
   onNew: () => void;
   onAll: (k: GroupKey) => void;
+  onAnalytics?: () => void; // not for the cashier: the shop's earnings are there
   onReports: () => void;
   onHelp: () => void;
   onSearch: (term: string) => void;
@@ -89,7 +82,7 @@ export function HomePhone(p: HomeProps) {
     ...(p.canPay ? [['pay', 'take', 'Принять платёж', () => p.onPick('pay')]] : [['find', 'search', 'Найти клиента', () => p.onPick('find')]]) as [string, IconName, string, () => void][],
     ...(p.canEdit ? [['new', 'plus', 'Новая рассрочка', p.onNew]] : []) as [string, IconName, string, () => void][],
     ['remind', 'bell', 'Напомнить', () => p.onPick('remind')],
-    ['reports', 'chart', 'Отчёты', p.onReports],
+    p.onAnalytics ? ['analytics', 'trend', 'Аналитика', p.onAnalytics] : ['reports', 'chart', 'Отчёты', p.onReports],
   ];
   return (
     <>
@@ -159,7 +152,7 @@ function PeopleTable({ groups, found, today, selected, shopOf, onPerson, onAll }
     const { c } = x, s = contractStatus(c, today), sel = selected === c.id, due = nextDate(c);
     return (
       <tr key={c.id} className={sel ? 'sel' : ''}>
-        <td><button type="button" id={`client_card_${c.id}`} aria-pressed={sel} onClick={() => onPerson(c)}>{fullName(c)}<small className="m2">{c.phoneModel}</small></button></td>
+        <td><button type="button" id={`client_card_${c.id}`} aria-pressed={sel} onClick={() => onPerson(c)}>{fullName(c)}<small className="m2">{c.phoneModel}</small>{!x.done && <NoteLine c={c} />}</button></td>
         <td className="c2 mut">{c.phoneModel}{shopOf && <>, {shopOf(c)}</>}</td>
         <td>{x.done ? 'сегодня' : !c.totalRemaining ? 'закрыт' : s.overdueCount ? <><b className="red">{daysWord(s.daysOverdue)}</b>{s.overdueCount > 1 && <small className="x">{pays(s.overdueCount)}</small>}</> : due.toDateString() === today.toDateString() ? 'сегодня' : shortDate(due)}</td>
         <td><span className="mp"><Mini c={c} today={today} size={0.86} settled={!!x.done} />{paidCount(c)} из {c.payments.length}</span></td>
@@ -201,16 +194,12 @@ export function Picker({ kind, clients, today, shopOf, onPerson, onClose }: {
   const q = term.trim();
   const found = q ? clients.filter((c) => (kind === 'find' || c.totalRemaining > 0) && matches(c, q)) : [];
   const title = { pay: 'Кто платит', remind: 'Кому напомнить', find: 'Найти клиента' }[kind];
-  const row = (x: Person) => {
-    const phone = kind === 'remind' ? phonesOf(x.c.phone).find((t) => waNumber(t)) : undefined;
-    return <Row key={x.c.id} p={x} today={today} shop={shopOf?.(x.c)} href={phone && waLink(phone, reminderText(x.c, today))} onOpen={() => (phone ? onClose() : onPerson(x.c))} />;
-  };
+  const row = (x: Person) => <Row key={x.c.id} p={x} today={today} shop={shopOf?.(x.c)} onOpen={() => onPerson(x.c)} />;
   const shown = GROUPS.filter(([k]) => (kind === 'remind' ? k !== 'week' : true) && groups[k].length);
   return (
     <Sheet label={title} onClose={onClose} className="tall">
       <SheetHead title={title} onClose={onClose} />
       <label className="srch"><Ic n="search" s={20} /><span className="sr">Найти клиента</span><input id="pick_search" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Имя, телефон или IMEI" enterKeyHint="search" autoFocus={kind === 'find'} /></label>
-      {kind === 'remind' && <p className="mut hint">Откроется WhatsApp с готовым текстом, отправите вы сами.</p>}
       <div className="scr">
         {q ? (found.length
           ? <section className="grp"><header><h2>Нашлось</h2><span>{people(found.length)}</span></header><ul>{found.slice(0, 40).map((c) => row({ c, owed: c.totalRemaining ? owedNow(c, today) : 0 }))}</ul></section>

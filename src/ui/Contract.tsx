@@ -1,15 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ClientInstallment, PaymentLogEntry } from '../types';
-import { contractStatus, contractTotal } from '../report';
+import { contractStatus, contractTotal, parseDot } from '../report';
 import { lastUndoable, phonesOf, reminderText, waNumber } from '../contract';
+import { lastReceipt } from '../notes';
 import { draw, tower } from '../stack';
 import { daysBetween, foldRows, layersOf, owedNow, paidBeforeLog, paidCount, type Layer, type LayerState } from '../plan';
 import { Ic, Note, Notes, OkDot, StackView } from './parts';
-import { count, dateY, daysWord, farYear, NB, pays, shortDate, som, time } from './words';
-
-export const fullName = (c: ClientInstallment) => `${c.lastName} ${c.firstName}`;
-const telLink = (phone: string) => `tel:${waNumber(phone) ? `+${waNumber(phone)}` : phone.replace(/[^\d+]/g, '')}`;
-export const waLink = (phone: string, text?: string | null) => `https://wa.me/${waNumber(phone)}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+import { Marks, ReceiptButton, useContact, waPhones } from './Remind';
+import { count, dateY, daysWord, deals, farYear, fullName, NB, pays, shortDate, som, telLink, time, waLink } from './words';
 
 const lateWord = (n: number) => (n > 99 ? `${Math.floor(n / 30)}${NB}мес.` : daysWord(n));
 const PACK: Record<LayerState, (n: number) => string> = {
@@ -70,11 +68,14 @@ const litOf = (c: ClientInstallment) => ({ '--lit': (paidCount(c) / Math.max(1, 
 export function ContractObject({ c, today, signedOn, shop, slab, menu }: {
   c: ClientInstallment; today: Date; signedOn: Date; shop?: string; slab?: boolean; menu?: React.ReactNode;
 }) {
-  const H = slab ? 'h2' : 'h1', late = contractStatus(c, today).overdueCount, n = c.payments.length;
+  const { many, onClient } = useContact();
+  const H = slab ? 'h2' : 'h1', late = contractStatus(c, today).overdueCount, n = c.payments.length, more = many(c) - 1;
+  const words = fullName(c).trim().split(' '), end = words.pop(); // the arrow never goes to a line of its own
   return (
     <div className={slab ? 'contract' : 'contract blue'} style={litOf(c)}>
-      <div className="ttl"><H>{fullName(c)}</H>{menu}</div>
+      <div className="ttl"><H><button type="button" id="btn_client" aria-label={`${fullName(c)}, карточка клиента`} onClick={() => onClient(c)}>{words.map((w) => `${w} `)}<span className={end!.length < 15 ? 'lw' : ''}>{end}<Ic n="next" s={20} /></span></button></H>{menu}</div>
       <p className="pale">{c.phoneModel}, договор от{NB}{dateY(signedOn, today)}{shop && <>, магазин {shop}</>}</p>
+      {more > 0 && <button type="button" className="lnk oth" id="btn_more_contracts" onClick={() => onClient(c)}>Ещё {deals(more)}</button>}
       <p className="lab">Осталось</p>
       <p className={`big ${c.totalRemaining >= 1e5 ? 'six' : ''}`}>{som(c.totalRemaining)} <i>из{NB}{som(contractTotal(c))}{NB}сом</i></p>
       <div className="sch">
@@ -88,7 +89,7 @@ export function ContractObject({ c, today, signedOn, shop, slab, menu }: {
 
 function History({ c, today, canPay, onUndo }: { c: ClientInstallment; today: Date; canPay: boolean; onUndo: (id: string) => void }) {
   const [all, setAll] = useState(false);
-  const log = [...(c.paymentLog ?? [])].reverse(), before = paidBeforeLog(c), undoable = canPay && lastUndoable(c)?.id;
+  const log = [...(c.paymentLog ?? [])].reverse(), before = paidBeforeLog(c), undoable = canPay && lastUndoable(c)?.id, receipt = canPay && lastReceipt(c);
   const when = (iso: string) => { const at = new Date(iso); return `${dateY(at, today)}, ${time(at)}`; };
   if (!log.length && !before) return <p className="mut none">Платежей ещё не было.</p>;
   return (
@@ -97,8 +98,13 @@ function History({ c, today, canPay, onUndo }: { c: ClientInstallment; today: Da
         {(all || log.length <= 4 ? log : log.slice(0, 3)).map((e) => (
           <li key={e.id} className={e.cancelledAt ? 'gone' : ''}>
             <span>{when(e.at)}<small>{e.by}{e.cancelledAt && <>, отменил {e.cancelledBy} {when(e.cancelledAt)}</>}</small></span>
-            {undoable === e.id && <button type="button" className="lnk" id="btn_undo_payment" onClick={() => onUndo(e.id)}>Отменить</button>}
             {e.cancelledAt ? <b><span className="sr">отменён </span><s>{som(e.amount)}</s></b> : <b>{som(e.amount)}</b>}
+            {(undoable === e.id || (receipt && receipt.id === e.id && waPhones(c).length > 0)) && (
+              <div className="la">
+                {receipt && receipt.id === e.id && <ReceiptButton c={c} entry={e} />}
+                {undoable === e.id && <button type="button" className="lnk" id="btn_undo_payment" aria-label={`Отменить платёж ${som(e.amount)} сом`} onClick={() => onUndo(e.id)}>Отменить</button>}
+              </div>
+            )}
           </li>
         ))}
         {before > 0 && (all || log.length <= 4) && <li><span>Внесено раньше<small>без времени и кассира</small></span><b>{som(before)}</b></li>}
@@ -108,8 +114,7 @@ function History({ c, today, canPay, onUndo }: { c: ClientInstallment; today: Da
   );
 }
 
-function Details({ c, today, markup, shop }: { c: ClientInstallment; today: Date; markup: boolean; shop?: string }) {
-  const remind = reminderText(c, today);
+function Details({ c, markup, shop }: { c: ClientInstallment; markup: boolean; shop?: string }) {
   return (
     <dl className="data">
       {phonesOf(c.phone).map((p, i) => (
@@ -118,7 +123,7 @@ function Details({ c, today, markup, shop }: { c: ClientInstallment; today: Date
           <dd>{p}
             <span>
               <a className="icb" href={telLink(p)} aria-label={`Позвонить ${p}`}><Ic n="call" s={22} /></a>
-              {waNumber(p) && <a className="icb" id={`btn_remind_${i}`} href={waLink(p, i ? remind : undefined)} target="_blank" rel="noopener noreferrer" aria-label={i ? `Напомнить в WhatsApp ${p}` : `Открыть WhatsApp ${p}`}><Ic n="chat" s={22} /></a>}
+              {waNumber(p) && <a className="icb" id={`btn_whatsapp_${i}`} href={waLink(p)} target="_blank" rel="noopener noreferrer" aria-label={`Открыть WhatsApp ${p}`}><Ic n="chat" s={22} /></a>}
             </span>
           </dd>
         </div>
@@ -136,11 +141,11 @@ function Details({ c, today, markup, shop }: { c: ClientInstallment; today: Date
 
 function Actions({ c, today, onPrint }: { c: ClientInstallment; today: Date; onPrint: () => void }) {
   // An old record may hold only a number WhatsApp cannot open: it can still be dialled
-  const all = phonesOf(c.phone), phone = all.find((p) => waNumber(p)), text = reminderText(c, today), call = phone ?? all[0];
+  const { onRemind } = useContact(), phone = waPhones(c)[0], call = phone ?? phonesOf(c.phone)[0];
   return (
     <div className="acts">
       {call && <a href={telLink(call)}><Ic n="call" s={22} /><span>Позвонить</span></a>}
-      {phone && text && <a href={waLink(phone, text)} target="_blank" rel="noopener noreferrer" id="btn_remind"><Ic n="chat" s={22} /><span>Напомнить</span></a>}
+      {phone && reminderText(c, today) && <button type="button" id="btn_remind" onClick={() => onRemind(c)}><Ic n="chat" s={22} /><span>Напомнить</span></button>}
       <button type="button" onClick={onPrint} id="btn_print_schedule"><Ic n="print" s={22} /><span>Печать</span></button>
     </div>
   );
@@ -162,7 +167,13 @@ export interface ContractProps {
   onMenu: () => void;
   onBack: () => void;
 }
-const payLabel = (c: ClientInstallment, today: Date) => `Принять ${contractStatus(c, today).overdueCount > 1 ? 'просрочку ' : ''}${som(owedNow(c, today))} сом`;
+const payLabel = (c: ClientInstallment, today: Date, late = '') => `Принять ${contractStatus(c, today).overdueCount ? late : ''}${som(owedNow(c, today))} сом`;
+// What the sum on the button is made of; for today's payment the schedule above already says it
+function PayLine({ c, today }: { c: ClientInstallment; today: Date }) {
+  const s = contractStatus(c, today), next = s.next && parseDot(s.next.date);
+  if (s.firstOverdue) return <p className="line">Просрочено {som(s.overdueSum)} сом, срок был {dateY(s.firstOverdue, today)}</p>;
+  return next && daysBetween(today, next) > 0 ? <p className="line">Следующий платёж {dateY(next, today)}</p> : null;
+}
 const Message = ({ m }: { m: ContractProps['message'] }) => (
   <div role="status">{m && (m.bad ? <Note>{m.text}</Note> : <p className="note"><OkDot /><span>{m.text}</span></p>)}</div>
 );
@@ -181,10 +192,11 @@ export function ContractPhone(p: ContractProps) {
         <ContractObject c={c} today={today} signedOn={p.signedOn} shop={p.shop} />
         <Message m={p.message} />
         <Actions c={c} today={today} onPrint={p.onPrint} />
+        <Marks list={[c]} />
         <section className="grp"><header><h2>История</h2>{log > 0 && <span>{pays(log)}</span>}</header><History key={c.id} c={c} today={today} canPay={p.canPay} onUndo={p.onUndo} /></section>
-        <section className="grp"><header><h2>Данные</h2></header><Details c={c} today={today} markup={p.markup} shop={p.shop} /></section>
+        <section className="grp"><header><h2>Данные</h2></header><Details c={c} markup={p.markup} shop={p.shop} /></section>
       </main>
-      {p.noPay && c.totalRemaining > 0 ? <div className="stick no4">{p.noPay}</div> : p.canPay && c.totalRemaining > 0 && <div className="stick"><button type="button" className="btn xl" id="btn_take_payment" onClick={p.onPay}>{payLabel(c, today)}</button></div>}
+      {p.noPay && c.totalRemaining > 0 ? <div className="stick no4">{p.noPay}</div> : p.canPay && c.totalRemaining > 0 && <div className="stick"><PayLine c={c} today={today} /><button type="button" className="btn xl" id="btn_take_payment" onClick={p.onPay}>{payLabel(c, today, 'просрочку ')}</button></div>}
     </div>
   );
 }
@@ -196,10 +208,11 @@ export function ContractSlab(p: ContractProps) {
       <ContractObject slab c={c} today={today} signedOn={p.signedOn} shop={p.shop}
         menu={p.canEdit && <button type="button" className="icb" id="btn_contract_menu" onClick={p.onMenu} aria-label="Изменить или удалить договор"><Ic n="dots" /></button>} />
       <Message m={p.message} />
-      {p.noPay && c.totalRemaining > 0 ? <div className="pay no4">{p.noPay}</div> : p.canPay && c.totalRemaining > 0 && <div className="pay"><button type="button" className="btn white xl" id="btn_take_payment" onClick={p.onPay}>{payLabel(c, today)}</button></div>}
+      {p.noPay && c.totalRemaining > 0 ? <div className="pay no4">{p.noPay}</div> : p.canPay && c.totalRemaining > 0 && <div className="pay"><PayLine c={c} today={today} /><button type="button" className="btn white xl" id="btn_take_payment" onClick={p.onPay}>{payLabel(c, today)}</button></div>}
       <Actions c={c} today={today} onPrint={p.onPrint} />
+      <Marks list={[c]} />
       <section className="old"><h3>История</h3><History key={c.id} c={c} today={today} canPay={p.canPay} onUndo={p.onUndo} /></section>
-      <section className="old"><h3>Данные</h3><Details c={c} today={today} markup={p.markup} shop={p.shop} /></section>
+      <section className="old"><h3>Данные</h3><Details c={c} markup={p.markup} shop={p.shop} /></section>
     </div>
   );
 }
@@ -217,21 +230,22 @@ export function Accepted({ c, entry, earlier, today, slab, onBack, onUndo }: {
     <>
       <div className="fin now" id="payment_accepted">
         <span className="flash" /><StackView d={d} /><OkDot lg />
-        <h1 tabIndex={-1} ref={title}>Принято {som(entry.amount)}{NB}сом</h1>
+        <h1 tabIndex={-1} ref={title}>{earlier ? 'Уже записано' : 'Принято'} {som(entry.amount)}{NB}сом</h1>
         <p className="pale">{fullName(c)}, {c.phoneModel}</p>
-        {earlier && <Note>Этот платёж уже был записан с прошлого нажатия. Второй раз он не списан.</Note>}
+        {earlier && <p className="line">Платёж был записан с{NB}прошлого нажатия, второй раз не{NB}списан.</p>}
         <dl>
-          <div><dt>Осталось</dt><dd>{c.totalRemaining ? `${som(c.totalRemaining)} сом` : 'Рассрочка полностью закрыта'}</dd></div>
+          <div><dt>{c.totalRemaining ? 'Осталось' : 'Договор'}</dt><dd>{c.totalRemaining ? `${som(c.totalRemaining)} сом` : 'закрыт'}</dd></div>
           {c.totalRemaining > 0 && (s.overdueSum > 0
             ? <div><dt>Останется просрочки</dt><dd>{som(s.overdueSum)} сом</dd></div>
             : entry.amount < asked
               ? <div><dt>Доплатить за этот месяц</dt><dd>{som(asked - entry.amount)} сом</dd></div>
-              : s.next && <div><dt>Следующий платёж</dt><dd>{som(s.next.amount)} сом, {dateY(rows.find((x) => x.state !== 'paid')!.date, today)}</dd></div>)}
+              : s.next && <div><dt>Следующий платёж</dt><dd>{dateY(rows.find((x) => x.state !== 'paid')!.date, today)}</dd></div>)}
         </dl>
       </div>
       <div className="after">
         <button type="button" className="btn xl white" id="btn_done_back" onClick={onBack}>{slab ? 'К договору' : 'К списку'}</button>
-        {onUndo && <button type="button" className="lnk" id="btn_undo_payment" onClick={onUndo}><Ic n="undo" s={20} />Отменить платёж</button>}
+        <ReceiptButton c={c} entry={entry} big />
+        {onUndo && <button type="button" className="lnk" id="btn_undo_payment" onClick={onUndo}>Отменить платёж</button>}
       </div>
     </>
   );

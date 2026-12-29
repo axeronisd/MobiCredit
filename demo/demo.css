@@ -1,6 +1,4 @@
-/* The preview is built from its own folder, so Tailwind is told where the classes are */
 @import "../src/index.css";
-@source "../src";
 .start{position:fixed;inset:0;z-index:90;background:#fff;overflow:auto}
 .start .stk{display:none}
 .start .blue{position:relative;overflow:hidden;padding:20px 20px 32px;--light:70% 90% at 100% 0%}

@@ -10,6 +10,9 @@ const I = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   till: '<path d="M6 10V4.500h9V10"/><path d="M3 10h18l-1 6H4Z"/><path d="M3.500 16h17v4.500h-17ZM10 18.300h4"/>',
   more: '<rect x="4" y="4" width="6" height="6" rx="1.500"/><rect x="14" y="4" width="6" height="6" rx="1.500"/><rect x="4" y="14" width="6" height="6" rx="1.500"/><path d="M17 14v6M14 17h6"/>',
+  trend: '<path d="M4 4v16h16"/><path d="m7.500 14.500 4-4.500 3.500 3 5-6.500"/><path d="M16 6.500h4v4"/>',
+  idea: '<path d="M4 4.500h16v12h-8l-4.500 4v-4H4Z"/><path d="M8 9h8M8 12.500h5"/>',
+  flag: '<path d="M6 21V4M6 5h12l-2.500 4L18 13H6"/>',
   chart: '<path d="M4 4v16h16"/><path d="M9 16v-4M13.500 16V7.500M18 16v-6"/>',
   staff: '<rect x="4" y="6.500" width="16" height="14" rx="2"/><path d="M10 6.500v-3h4v3"/><circle cx="12" cy="12" r="2"/><path d="M8.500 17.500c.5-1.600 1.800-2.300 3.500-2.300s3 .7 3.500 2.300"/>',
   help: '<path d="M4 4.500h16v12h-8l-4.500 4v-4H4Z"/><path d="M9.900 8.700c.2-1.200 1-1.800 2.200-1.800 1.300 0 2.200.8 2.200 1.900 0 1.500-2.100 1.500-2.100 3M12.200 14v.1"/>',
@@ -28,7 +31,6 @@ const I = {
   warn: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.500v.1"/>',
   exit: '<path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4"/>',
   dots: '<path d="M5 12v.1M12 12v.1M19 12v.1" stroke-width="3"/>',
-  undo: '<path d="M4 9h10.500a5 5 0 0 1 0 10H8M8 4.500 3.500 9 8 13.500"/>',
   eye: '<path d="M2.500 12C4.500 7.800 7.900 5.500 12 5.500s7.500 2.300 9.500 6.500c-2 4.200-5.400 6.500-9.500 6.500S4.500 16.200 2.500 12Z"/><circle cx="12" cy="12" r="3"/>',
   eyeoff: '<path d="M4 4l16 16M9.700 5.700a9.800 9.800 0 0 1 2.300-.2c4.100 0 7.500 2.300 9.500 6.500a12 12 0 0 1-2.600 3.600M6.500 7.400A12.500 12.500 0 0 0 2.500 12c2 4.200 5.400 6.500 9.500 6.500 1.700 0 3.300-.4 4.700-1.200M10 10a3 3 0 0 0 4 4.200"/>',
   edit: '<path d="M4 20h4.500L20 8.500 15.500 4 4 15.500ZM13 6.500l4.500 4.500"/>',
@@ -202,10 +204,10 @@ export function Field({ id, label, hint, error, secret, children, ...input }: Fi
 }
 
 // One of several: drawn as tiles, works as ordinary radio buttons
-export function Options<T extends string>({ name, label, map, value, onChange }: { name: string; label: string; map: Record<T, string>; value: T; onChange: (v: T) => void }) {
+export function Options<T extends string>({ name, label, map, value, onChange }: { name: string; label: string; map: Record<T, React.ReactNode>; value: T; onChange: (v: T) => void }) {
   return (
     <div className="opts" role="radiogroup" aria-label={label}>
-      {(Object.entries(map) as [T, string][]).map(([k, t]) => <label key={k}><input type="radio" name={name} id={`${name}_${k}`} value={k} checked={k === value} onChange={() => onChange(k)} /><span>{t}</span></label>)}
+      {(Object.entries(map) as [T, React.ReactNode][]).map(([k, t]) => <label key={k}><input type="radio" name={name} id={`${name}_${k}`} value={k} checked={k === value} onChange={() => onChange(k)} /><span>{t}</span></label>)}
     </div>
   );
 }

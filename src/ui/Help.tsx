@@ -1,6 +1,6 @@
 import React from 'react';
 import { draw, type StackLayer } from '../stack';
-import { Page, WidePage } from './Shell';
+import { Page, TALK, WidePage, type Talk } from './Shell';
 import { Ic, Mark, StackView } from './parts';
 
 const STATE: Record<string, StackLayer['state']> = { p: 'paid', d: 'due', l: 'late', w: 'wait' };
@@ -10,13 +10,16 @@ const pic = (letters: string, up?: boolean) => (
   </div>
 );
 
-const TOPICS: [string, React.ReactNode, React.ReactNode[]][] = [
+type Topics = [string, React.ReactNode, React.ReactNode[]][];
+// `marks`: reminders and promises are kept; `earnings`: this role sees the analytics
+const topics = (marks: boolean, earnings: boolean): Topics => [
   ['Вход и иконка на телефоне', <div className="blue hp"><Mark s={72} /></div>, [
     <>Откройте <b>mobi-credit.vercel.app</b>, впишите логин и пароль. Их выдаёт магазин или администратор.</>,
     'Сайт запоминает вход. Пароль снова понадобится, только если нажать «Выйти» или войти с другого телефона.',
     'Иконка на iPhone: «Поделиться», «На экран Домой», «Добавить».',
     'Иконка на Android: три точки, «Добавить на главный экран».',
     'На компьютере: значок установки справа в адресной строке.',
+    <><b>Осталась старая иконка?</b> Она тоже открывает сервис. На Android меняется сама за несколько дней. На iPhone сначала добавьте новую и войдите, и только потом удалите старую.</>,
   ]],
   ['Новая рассрочка', pic('wwwwww'), [
     'Нажмите «Новая». Впишите цену, наценку в процентах или в сомах и срок. Стопка сразу покажет, сколько будет месяцев и по сколько платить.',
@@ -43,11 +46,15 @@ const TOPICS: [string, React.ReactNode, React.ReactNode[]][] = [
   ['Просрочка и напоминания', pic('pplwww'), [
     'Красный слой это месяц, который не оплатили вовремя. Рядом число дней.',
     'На главной сверху те, кто опаздывает дольше всех.',
-    '«Напомнить» откроет WhatsApp с готовым текстом: имя, модель, сумма, срок и остаток. Проверьте и отправьте.',
+    ...(marks ? [
+      '«Напомнить» покажет готовый текст и откроет WhatsApp. День и имя того, кто напомнил, останутся в договоре.',
+      'Обещали заплатить позже? Нажмите «Записать обещание» и выберите день. Он виден в списке, а после платежа обещание закроется само.',
+    ] : ['«Напомнить» покажет готовый текст: имя, модель, сумма, срок и остаток. Потом откроет WhatsApp, отправите вы сами.']),
   ]],
-  ['Отчёты для Excel', pic('ppppww'), [
+  [earnings ? 'Аналитика и отчёты' : 'Отчёты для Excel', pic('ppppww'), [
+    ...(earnings ? ['«Аналитика» показывает наценку, сколько пришло денег, сколько должны были заплатить и кто принял. Нажмите на столбик, чтобы увидеть сумму.'] : []),
     'Четыре файла: все договоры, должники, график платежей, принятые платежи.',
-    'В файл попадают договоры за выбранный период.',
+    'В файл попадают договоры за выбранный период, а принятые платежи по дню приёма.',
     'На телефоне файл лежит в «Загрузках», оттуда его можно отправить юристу.',
     '«Проверка остатков» ничего не меняет, только показывает, где суммы не сходятся.',
   ]],
@@ -68,10 +75,10 @@ const TOPICS: [string, React.ReactNode, React.ReactNode[]][] = [
   ]],
 ];
 
-const Topic = ({ i, open }: { i: number; open: boolean }) => (
+const Topic = ({ i, all, open }: { i: number; all: Topics; open: boolean }) => (
   <details className="hs" id={`help_${i + 1}`} open={open}>
-    <summary><i>{i + 1}</i><h2>{TOPICS[i][0]}</h2><Ic n="down" s={16} /></summary>
-    <div>{TOPICS[i][1]}<ul>{TOPICS[i][2].map((x, k) => <li key={k}>{x}</li>)}</ul></div>
+    <summary><i>{i + 1}</i><h2>{all[i][0]}</h2><Ic n="down" s={16} /></summary>
+    <div>{all[i][1]}<ul>{all[i][2].map((x, k) => <li key={k}>{x}</li>)}</ul></div>
   </details>
 );
 const jump = (i: number) => {
@@ -82,15 +89,24 @@ const jump = (i: number) => {
 };
 
 // `out`: from the sign-in form, without the menu
-export function Help({ wide, out, onBack }: { wide: boolean; out?: boolean; onBack: () => void }) {
+export function Help({ wide, out, marks = false, earnings = true, onTalk, onBack }: { wide: boolean; out?: boolean; marks?: boolean; earnings?: boolean; onTalk?: Talk; onBack: () => void }) {
+  const all = topics(marks, earnings);
   if (!wide || out) {
-    return <Page title="Как пользоваться" id="help_view" onBack={onBack}>{TOPICS.map((_, i) => <Topic key={i} i={i} open={wide || i === 2} />)}</Page>;
+    return (
+      <Page title="Как пользоваться" id="help_view" onBack={onBack}>
+        {all.map((_, i) => <Topic key={i} i={i} all={all} open={wide || i === 2} />)}
+        {onTalk && <section className="grp talk"><header><h2>Написать администратору</h2></header><ul className="lst">{TALK.map(([k, icon, t]) => <li key={k}><button type="button" id={`btn_${k}`} onClick={() => onTalk(k)}><Ic n={icon} /><span><b>{t}</b></span><Ic n="next" s={20} /></button></li>)}</ul></section>}
+      </Page>
+    );
   }
   return (
     <WidePage title="Как пользоваться" id="help_view">
       <div className="hw">
-        <nav className="toc" aria-label="Темы">{TOPICS.map(([t], i) => <button type="button" key={i} onClick={() => jump(i)}><i>{i + 1}</i>{t}</button>)}</nav>
-        <div>{TOPICS.map((_, i) => <Topic key={i} i={i} open />)}</div>
+        <nav className="toc" aria-label="Темы">
+          {all.map(([t], i) => <button type="button" key={i} onClick={() => jump(i)}><i>{i + 1}</i>{t}</button>)}
+          {onTalk && <><hr />{TALK.map(([k, icon, t]) => <button type="button" className="tk" key={k} id={`btn_${k}`} onClick={() => onTalk(k)}><Ic n={icon} />{t}</button>)}</>}
+        </nav>
+        <div>{all.map((_, i) => <Topic key={i} i={i} all={all} open />)}</div>
       </div>
     </WidePage>
   );

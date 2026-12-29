@@ -3,10 +3,9 @@ import type { ClientInstallment } from '../types';
 import { contractTotal, paidSum, parseDot } from '../report';
 import { editContract, type ContractTerms } from '../contract';
 import { num } from '../draft';
-import { fullName } from './Contract';
 import { cleanSum } from './PaySheet';
 import { Field, Ic, Mini, Note, Sheet, SheetHead } from './parts';
-import { farYear, NB, shortDate, som } from './words';
+import { farYear, fullName, NB, shortDate, som } from './words';
 
 export const ContractMenu = ({ c, onEdit, onDelete, onClose }: { c: ClientInstallment; onEdit: () => void; onDelete: () => void; onClose: () => void }) => (
   <Sheet label="Действия с договором" className="form" onClose={onClose}>

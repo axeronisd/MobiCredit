@@ -3,9 +3,8 @@ import React from 'react';
 import type { Role } from '../accounts';
 import { draw } from '../stack';
 import { day, type Term } from '../term';
-import { waLink } from './Contract';
 import { Ic, Sheet, SheetHead, StackView } from './parts';
-import { daysWord, NB, shortDate } from './words';
+import { daysWord, NB, shortDate, waLink } from './words';
 import './term.css';
 
 export interface TermProps {

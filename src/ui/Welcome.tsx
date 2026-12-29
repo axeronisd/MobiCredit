@@ -3,12 +3,11 @@ import React, { useState } from 'react';
 import type { ClientInstallment } from '../types';
 import { layersOf, owedNow, paidCount } from '../plan';
 import { day, type Term } from '../term';
-import { fullName } from './Contract';
 import { Ic, Mark, Mini, Notes, OkDot, Sheet, SheetHead, StackView, type IconName } from './parts';
 import { Labels, Pile, type Part } from './pile';
 import { WidePage } from './Shell';
 import { draw } from '../stack';
-import { longDate, NB, shortDate, som, WEEKDAY } from './words';
+import { fullName, longDate, NB, shortDate, som, WEEKDAY } from './words';
 import './welcome.css';
 
 export interface WelcomeProps {

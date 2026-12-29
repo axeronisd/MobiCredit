@@ -6,11 +6,10 @@ import { api, ApiError } from '../account';
 import { auth, db } from '../firebase';
 import { afterPayment, day, monthsTo, today as bishkek, type Period, type Tenant, type Term } from '../term';
 import { serverNow, type Ways } from '../ways';
-import { waLink } from './Contract';
 import { Ic, Notes, OkDot } from './parts';
 import { Labels, Pile, type Part } from './pile';
 import { Page, WidePage } from './Shell';
-import { count, daysWord, NB, som, time } from './words';
+import { count, daysWord, NB, som, time, waLink } from './words';
 import './plan.css';
 
 interface Bill { tenantId: string; period: Period; som: number; status: 'new' | 'paid' | 'wrong-sum'; got?: number; paidAt?: { toMillis(): number } }

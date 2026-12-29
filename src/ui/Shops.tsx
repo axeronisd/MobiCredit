@@ -3,11 +3,10 @@ import { draw, tower } from '../stack';
 import type { ShopTotals } from '../plan';
 import { day, type Tenant, type Term } from '../term';
 import { fullPhone } from '../contract';
-import { waLink } from './Contract';
 import { Page, WidePage } from './Shell';
 import { Bare, Ic, Mini10, StackView } from './parts';
 import { inWords } from './Term';
-import { cap, count, deals, NB, people, som } from './words';
+import { cap, count, deals, NB, people, som, waLink } from './words';
 import './admin.css';
 
 export interface ShopRow extends ShopTotals { id: string; name: string; note?: string; tenant?: Tenant; term?: Term; opened?: Date } // `term` is only in shops that have one
