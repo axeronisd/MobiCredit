@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import type { UserAccount } from '../types';
+import { goodPassword, hasPassword, noAnswer, realEmail, sendReset, tooOften } from '../account';
+import { auth } from '../firebase';
 import { changeOwnPassword, checkLogin, createAccount, isLegacy, isStaffRole, tenantOf, type LoginErrors, type Role } from '../accounts';
 import { Page, WidePage } from './Shell';
 import { Field, Ic, Note, Sheet, SheetHead, type IconName } from './parts';
@@ -20,10 +22,11 @@ export interface UsersProps {
   onAdd: () => void;
   onDelete: (u: UserAccount) => void;
   onPassword: () => void;
+  onMail?: () => void; // the owner may add an email to sign in with
 }
 
 function Line({ u, me, sub, onDelete }: { u: UserAccount; me: UserAccount; sub?: boolean; onDelete: (u: UserAccount) => void }) {
-  const main = u.login === 'admin', self = u.id === me.id;
+  const main = u.login === 'admin' && u.role === 'admin', self = u.id === me.id;
   return (
     <li className={sub ? 'lrow sub' : 'lrow'}>
       <span className="ri"><Ic n={ICON[u.role]} s={22} /></span>
@@ -38,7 +41,7 @@ const PasswordLink = ({ onPassword }: { onPassword: () => void }) => <button typ
 const byRole = (a: UserAccount, b: UserAccount) => Object.keys(ICON).indexOf(a.role) - Object.keys(ICON).indexOf(b.role) || a.login.localeCompare(b.login, 'ru');
 
 // People of one shop
-export function Staff({ users, me, wide, onAdd, onDelete, onPassword, onBack }: UsersProps & { onBack: () => void }) {
+export function Staff({ users, me, wide, onAdd, onDelete, onPassword, onMail, onBack }: UsersProps & { onBack: () => void }) {
   const list = <ul className="grp lgs" id="users_list">{[...users].sort(byRole).map((u) => <Line key={u.id} u={u} me={me} onDelete={onDelete} />)}</ul>;
   const add = <button type="button" className={wide ? 'btn' : 'btn xl'} id="btn_add_user" onClick={onAdd}><Ic n="plus" s={22} />Новый сотрудник</button>;
   if (!wide) {
@@ -51,7 +54,7 @@ export function Staff({ users, me, wide, onAdd, onDelete, onPassword, onBack }: 
   }
   return (
     <>
-      <WidePage title="Сотрудники" right={<PasswordLink onPassword={onPassword} />}><div className="col">{list}{add}</div></WidePage>
+      <WidePage title="Сотрудники" right={onMail ? <span className="rg"><button type="button" className="lnk srt" id="btn_mail" onClick={onMail}><Ic n="mail" s={20} /><span>Почта для входа</span></button><PasswordLink onPassword={onPassword} /></span> : <PasswordLink onPassword={onPassword} />}><div className="col">{list}{add}</div></WidePage>
       <aside className="mc sl" aria-label="Кто что может">
         <div className="slab blue rsl who3">
           <h2>Кто что может</h2>
@@ -183,10 +186,31 @@ export function NewLogin({ users, shops, tenant, onClose }: {
 
 export function PasswordSheet({ who, onDone, onClose }: { who: string; onDone: () => void; onClose: () => void }) {
   const [old, setOld] = useState(''), [fresh, setFresh] = useState(''), [busy, setBusy] = useState(false), [errors, setErrors] = useState<{ old?: string; fresh?: string; other?: string }>({});
+  // Whoever comes by email needs a longer password; whoever has come through Google has none and gets a letter
+  const user = auth.currentUser, email = user && realEmail(user), short = email ? 'От 8 знаков, с буквой и цифрой' : 'От 4 знаков', [sent, setSent] = useState(false);
+  if (email && !hasPassword(user)) {
+    const send = async () => {
+      setBusy(true);
+      setErrors({});
+      try { await sendReset(auth, email); setSent(true); } catch (e) {
+        console.error('Password letter not sent', e);
+        setErrors({ other: noAnswer(e) ? 'Нет связи с сервером. Проверьте интернет.' : tooOften(e) ? 'Слишком много попыток. Подождите пару минут.' : 'Письмо не отправлено: сервер не ответил. Попробуйте ещё раз.' });
+      }
+      setBusy(false);
+    };
+    return (
+      <Sheet label="Пароль для входа" className="form" onClose={onClose} locked={busy}>
+        <SheetHead title={sent ? 'Проверьте почту' : 'Пароль для входа'} sub={email} onClose={onClose} locked={busy} />
+        <p className="ask" id="password_by_letter">{sent ? 'Нажмите ссылку в письме и придумайте пароль. Вход через Google тоже останется. Письма нет? Загляните в «Спам», отправитель noreply.' : 'Вы входите через Google, пароля у вас ещё нет. Пришлём письмо, по ссылке из него вы его придумаете.'}</p>
+        <div role="alert">{errors.other && <Note id="alert_password_error">{errors.other}</Note>}</div>
+        <button type="button" className="btn xl" id="btn_password_letter" data-first onClick={sent ? onClose : send} disabled={busy}>{sent ? 'Понятно' : busy ? 'Отправляем…' : 'Отправить письмо'}</button>
+      </Sheet>
+    );
+  }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    let wrong: typeof errors = { ...(!old && { old: 'Впишите текущий пароль' }), ...(fresh.trim().length < 4 && { fresh: 'Новый пароль должен содержать минимум 4 символа' }) };
+    let wrong: typeof errors = { ...(!old && { old: 'Впишите текущий пароль' }), ...(!goodPassword(fresh.trim(), !!email) && { fresh: email ? 'От 8 знаков, нужны буквы и цифры' : 'Новый пароль должен содержать минимум 4 символа' }) };
     if (!wrong.old && !wrong.fresh) {
       setBusy(true);
       setErrors({});
@@ -202,7 +226,7 @@ export function PasswordSheet({ who, onDone, onClose }: { who: string; onDone: (
       <SheetHead title="Сменить пароль" sub={who} onClose={onClose} locked={busy} />
       <form noValidate id="form_own_password" onSubmit={submit}>
         <Field secret id="input_old_own_password" label="Текущий пароль" autoComplete="current-password" value={old} error={errors.old} onChange={(e) => { setOld(e.target.value); setErrors({ ...errors, old: undefined }); }} />
-        <Field secret id="input_new_own_password" label="Новый пароль" autoComplete="new-password" value={fresh} error={errors.fresh} hint="От 4 знаков" onChange={(e) => { setFresh(e.target.value); setErrors({ ...errors, fresh: undefined }); }} />
+        <Field secret id="input_new_own_password" label="Новый пароль" autoComplete="new-password" value={fresh} error={errors.fresh} hint={short} onChange={(e) => { setFresh(e.target.value); setErrors({ ...errors, fresh: undefined }); }} />
         <div role="alert">{errors.other && <Note id="alert_password_error">{errors.other}</Note>}</div>
         <button type="submit" className="btn xl" id="btn_change_own_password" disabled={busy}>{busy ? 'Меняем…' : 'Сменить пароль'}</button>
       </form>

@@ -15,25 +15,30 @@ import { ContractMenu, EditSheet } from './ui/Edit';
 import { NewContract } from './ui/New';
 import { PaySheet } from './ui/PaySheet';
 import { CashPhone, CashSlab, CashWide } from './ui/Cash';
-import { Shops, type ShopRow } from './ui/Shops';
-import { Logins, NewLogin, PasswordSheet, Staff } from './ui/Users';
+import type { ShopRow } from './ui/Shops';
 import { Help } from './ui/Help';
 import { EmptyClients, EmptySlab, EmptyWide, LoadingPhone, LoadingWide, More, Side, TabBar, Trouble, type Tab } from './ui/Shell';
 import { later } from './ui/later';
-import { inShort, NoPay, Refuse, TermBar, type TermProps } from './ui/Term';
-import { longDate, NB, ROLE_SHORT, som, time } from './ui/words';
+import { inShort, inWords, NoPay, Refuse, TermBar, type TermProps } from './ui/Term';
+import { cap, longDate, NB, ROLE_SHORT, som, time } from './ui/words';
 import { collection, doc, deleteDoc, onSnapshot, query, where, getDoc, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type OAuthCredential, type User } from 'firebase/auth';
 import { db, auth, handleFirestoreError, OperationType, changeContract, createContract, SaveError, loginToEmail, authPassword } from './firebase';
-import { ApiError, enter, enterWithGoogle, googleTrouble, inApp, joinGoogle, noAnswer, realEmail, stepOf, tooOften } from './account';
+import { ApiError, enter, enterWithGoogle, googleTrouble, inApp, joinGoogle, mailOf, noAnswer, realEmail, stepOf, tooOften } from './account';
 import { useTenants } from './tenants';
-import { termOf, today as bishkek } from './term';
+import { termOf, today as bishkek, type Tenant } from './term';
 import { lastWays, serverNow, useWays } from './ways';
 
 // Come later than the first screen: few people need them on a given day
 const Join = later(() => import('./ui/Join').then((m) => m.Join));
 const Forgot = later(() => import('./ui/Forgot').then((m) => m.Forgot));
 const InApp = later(() => import('./ui/Forgot').then((m) => m.InApp));
+// The admin's screens and the logins are opened seldom; they are fetched while the contracts are loading
+const users_ = () => import('./ui/Users'), shops_ = () => import('./ui/Shops');
+const Staff = later(() => users_().then((m) => m.Staff)), Logins = later(() => users_().then((m) => m.Logins)), NewLogin = later(() => users_().then((m) => m.NewLogin)), PasswordSheet = later(() => users_().then((m) => m.PasswordSheet));
+const Shops = later(() => shops_().then((m) => m.Shops));
+const ShopTerm = later(() => import('./ui/Admin').then((m) => m.ShopTerm)), NewShops = later(() => import('./ui/Admin').then((m) => m.NewShops));
+const Mail = later(() => import('./ui/Mail').then((m) => m.Mail));
 const Plan = later(() => import('./ui/Plan').then((m) => m.Plan));
 const Welcome = later(() => import('./ui/Welcome').then((m) => m.Welcome));
 
@@ -114,7 +119,8 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [ordering, setOrdering] = useState(false); // order and period of the list
   const [adding, setAdding] = useState(false); // new login
-  const [refused, setRefused] = useState<'pay' | 'new' | null>(null); // a closed action was pressed
+  const [refused, setRefused] = useState<{ what: 'pay' | 'new'; shop?: string } | null>(null); // a closed action was pressed
+  const [termShop, setTermShop] = useState<string | null>(null), [newShops, setNewShops] = useState(false), [mailing, setMailing] = useState<string | null>(null); // windows: the term of a shop, settings, "Почта для входа"
   const [changingPassword, setChangingPassword] = useState(false);
   const [helpOut, setHelpOut] = useState(false); // help opened from the sign-in form
 
@@ -283,10 +289,20 @@ export default function App() {
   const selectedClient = openedClient && (clients.find((c) => c.id === openedClient.id) ?? (created?.id === openedClient.id ? created : null));
   const listScrollPos = useRef(0);
 
+  useEffect(() => {
+    if (currentUser?.role === 'admin') shops_().catch(() => {}); // a failed one is asked for again when it is opened
+    if (currentUser && !isStaffRole(currentUser.role)) users_().catch(() => {});
+  }, [currentUser?.role]);
+
   // The term of the shop on the screen. A shop without a record is free forever and has no term at all.
-  const tenant = tenants.map?.get((currentUser?.role === 'admin' ? selectedTenantFilter : currentUser?.tenantId) ?? '');
-  const term = tenant && termOf(tenant, serverNow());
-  const shut = term?.kind === 'expired' && currentUser?.role !== 'admin'; // new contracts and payments are closed, the rest works
+  const aboutShop = (id?: string): TermProps | null => {
+    const t = currentUser && tenants.map?.get(id ?? '');
+    return t ? { term: termOf(t, serverNow()), role: currentUser.role, today: bishkek(serverNow()), phone: t.phone ?? '', onPlan: () => { setRefused(null); if (currentUser.role === 'admin') setTermShop(t.id); else goTab('plan'); } } : null;
+  };
+  // New contracts and payments of a closed shop are refused by the base to everybody, the admin too; the rest works
+  const isShut = (id?: string) => aboutShop(id)?.term.kind === 'expired';
+  const atShop = currentUser?.role === 'admin' ? selectedTenantFilter : currentUser?.tenantId;
+  const tenant = tenants.map?.get(atShop ?? ''), aboutTerm = aboutShop(atShop), term = aboutTerm?.term, shut = term?.kind === 'expired';
 
   const [bill, setBill] = useState(cameBill);
   const forgetBill = () => { setBill(null); if (location.search) history.replaceState(null, '', location.pathname); };
@@ -297,7 +313,7 @@ export default function App() {
   }, [bill, currentUser, tenants.ready]);
 
   const openClient = (c: ClientInstallment, to: 'pay' | 'card') => {
-    if (to === 'pay' && shut) return setRefused('pay');
+    if (to === 'pay' && isShut(c.tenantId)) return setRefused({ what: 'pay', shop: c.tenantId });
     if (view === 'list') listScrollPos.current = window.scrollY;
     setPicker(null);
     setSelectedClient(c);
@@ -530,7 +546,7 @@ export default function App() {
 
   // Delete user account: the login stops working (rules require a profile); the shop's contracts stay
   const handleDeleteUserAccount = async (u: UserAccount) => {
-    if (u.login === 'admin' || u.id === currentUser?.id) return;
+    if ((u.login === 'admin' && u.role === 'admin') || u.id === currentUser?.id) return;
     if (!await ask({
       title: 'Удалить логин?', yes: 'Удалить логин', no: 'Оставить', danger: true,
       text: <><p><b>{u.login}</b>, {ROLE_SHORT[u.role].toLowerCase()}. Войти с ним больше не получится, доступ пропадёт сразу.</p><p>Договоры останутся в базе.</p></>,
@@ -611,7 +627,7 @@ export default function App() {
   const draftTenant = draftShops ? draft?.shop ?? '' : currentUser?.role === 'admin' ? selectedTenantFilter : currentUser?.tenantId ?? '';
 
   const openNew = () => {
-    if (shut) return setRefused('new');
+    if (shut) return setRefused({ what: 'new', shop: atShop });
     setDraft((d) => d ?? newDraft(new Date()));
     if (activeTab !== 'new') show('new');
   };
@@ -877,15 +893,15 @@ export default function App() {
   }, [shopClients]);
   const shown = selectedClient ?? (!wide ? null : tab === 'home' ? firstOfDay : tab === 'clients' ? filteredClients[0] ?? null : null);
 
-  const openPerson = (c: ClientInstallment) => openClient(c, !wide && canPay && !shut && c.totalRemaining > 0 && just?.id !== c.id ? 'pay' : 'card');
-  const aboutTerm: TermProps | null = tenant && term && currentUser ? { term, role: currentUser.role, today: bishkek(serverNow()), phone: tenant.phone ?? '', onPlan: () => { setRefused(null); goTab('plan'); } } : null;
+  const openPerson = (c: ClientInstallment) => openClient(c, !wide && canPay && !isShut(c.tenantId) && c.totalRemaining > 0 && just?.id !== c.id ? 'pay' : 'card');
   // The first days of a shop: few contracts and nobody to wait for yet. "Остальное потом" is remembered by this device.
   const stepsKey = `mc-steps-${currentUser?.tenantId}`, [, setStepsOff] = useState(''), stepsOff = !!localStorage.getItem(stepsKey);
   const starting = currentUser?.role === 'manager' && !!term && !shut && clients.length <= 5 && !firstOfDay && (!stepsOff || (clients.length > 0 && !takenOn(takenInMonth(clients, today), today).length));
+  const contractTerm = (c: ClientInstallment) => { const a = canPay && aboutShop(c.tenantId); return a && a.term.kind === 'expired' ? a : null; };
   const contractProps = (c: ClientInstallment): ContractProps => ({
     c, today, signedOn: getClientCreatedAt(c), shop: shopOf?.(c), canPay, canEdit, markup: seesMarkup,
     // On the home screen the same button already stands above, so this one is quieter
-    noPay: aboutTerm && shut && canPay && <NoPay {...aboutTerm} look={!wide ? '' : tab === 'home' ? 'line' : 'white'} />,
+    noPay: contractTerm(c) && <NoPay {...contractTerm(c)!} look={!wide ? '' : tab === 'home' && currentUser?.role !== 'admin' ? 'line' : 'white'} />,
     message: paymentError && !paying ? { bad: true, text: paymentError } : paymentSuccess ? { bad: false, text: paymentSuccess } : null,
     onPay: () => openClient(c, 'pay'),
     onUndo: (id) => handleUndoPayment(c, id),
@@ -901,7 +917,7 @@ export default function App() {
   const here = isAdmin && !atShops ? shopName(selectedTenantFilter) : shopLogin(currentUser?.tenantId) || currentUser?.login || '';
   const home = {
     clients: shopClients, today, title: here, just, selected: shown?.id, canPay, canEdit, shopOf,
-    onPerson: openPerson, onPick: (k: 'pay' | 'remind' | 'find') => (k === 'pay' && shut ? setRefused('pay') : setPicker(k)), onNew: openNew, onHelp: () => goTab('help'), onAll: (k: 'late' | 'today' | 'week') => showTab(k === 'late' ? 'overdue' : k),
+    onPerson: openPerson, onPick: (k: 'pay' | 'remind' | 'find') => (k === 'pay' && shut ? setRefused({ what: 'pay', shop: atShop }) : setPicker(k)), onNew: openNew, onHelp: () => goTab('help'), onAll: (k: 'late' | 'today' | 'week') => showTab(k === 'late' ? 'overdue' : k),
     onReports: () => goTab('reports'), onSearch: (term: string) => { showTab('all'); setSearchTerm(term); },
   };
   const cash = { clients: shopClients, today, onPerson: (c: ClientInstallment) => { if (wide) setActiveTab('home'); openClient(c, 'card'); } };
@@ -920,7 +936,7 @@ export default function App() {
     onPerson: (c) => openClient(c, 'card'),
   };
 
-  const shopRows = useMemo((): ShopRow[] => {
+  const shopSums = useMemo((): ShopRow[] => {
     if (!isAdmin) return [];
     const totals = shopTotals(clients, new Date());
     return [...new Set([...shops.map(tenantOf), ...totals.keys()])].map((id) => ({
@@ -928,6 +944,10 @@ export default function App() {
       ...(totals.get(id) ?? { deals: 0, left: 0, all: 0, late: 0, lateSum: 0 }),
     })).sort((a, b) => b.left - a.left || a.name.localeCompare(b.name, 'ru'));
   }, [clients, users, isAdmin]);
+  const shopRows = shopSums.map((s): ShopRow => {
+    const t: Tenant | undefined = tenants.map?.get(s.id);
+    return t ? { ...s, tenant: t, term: termOf(t, serverNow()), opened: t.createdAt && bishkek(t.createdAt.toMillis()) } : s;
+  });
   // A started contract belongs to the shop it was started in
   const enterShop = async (id: string) => {
     if (!await mayLeave()) return;
@@ -939,13 +959,15 @@ export default function App() {
   };
 
   const staffHere = isAdmin && !atShops ? users.filter((u) => tenantOf(u) === selectedTenantFilter) : users;
-  const people = currentUser && { users: staffHere, me: currentUser, wide, onAdd: () => setAdding(true), onDelete: handleDeleteUserAccount, onPassword: () => setChangingPassword(true) };
+  const people = currentUser && { users: staffHere, me: currentUser, wide, onAdd: () => setAdding(true), onDelete: handleDeleteUserAccount, onPassword: () => setChangingPassword(true),
+    ...(currentUser.role === 'manager' && ways?.launched && { onMail: () => setMailing(currentUser.login) }) };
   const nav = currentUser && { tab, role: currentUser.role, atShops, onTab: goTab, onNew: canEdit ? openNew : undefined, plan };
 
   const atHome = tab === 'home' && (wide || view === 'list');
   const notes = (
     <>
-      {isAdmin && !atShops && <p className="strip" id="shop_strip"><Ic n="shop" s={22} /><span>Вы смотрите магазин <b>{here}</b></span><button type="button" className="lnk" id="btn_leave_shop" onClick={() => enterShop('all')}>Выйти к{NB}списку</button></p>}
+      {isAdmin && !atShops && <p className={atHome && term ? 'strip up' : 'strip'} id="shop_strip"><Ic n="shop" s={22} /><span>Вы смотрите магазин <b>{here}</b></span><button type="button" className="lnk" id="btn_leave_shop" onClick={() => enterShop('all')}>Выйти к{NB}списку</button></p>}
+      {isAdmin && atHome && term && <p className="strip term" id="term_admin"><Ic n="cal" s={22} /><span>{cap(inWords(term, bishkek(serverNow())))}</span><button type="button" className="lnk" id="btn_admin_term" onClick={aboutTerm!.onPlan}>Изменить срок</button></p>}
       {atHome && aboutTerm && !(starting && term?.kind === 'trial' && term.left > 0) && <TermBar {...aboutTerm} />}
       {off && currentUser && <p className="note off net" role="status"><Ic n="off" /><span><b>Нет связи с сервером</b><br />{tab === 'new' ? 'Договор можно будет создать, когда она вернётся.' : 'На экране последние загруженные данные, новые платежи не запишутся, пока связь не вернётся.'}</span></p>}
     </>
@@ -1162,7 +1184,8 @@ export default function App() {
     const loading = !(usersLoaded && clientsLoaded && tenants.ready), blank = !shopClients.length, first = { onNew: nav.onNew, onHelp: home.onHelp };
     const exits = { onPassword: people.onPassword, onExit: handleLogout };
     const form = tab === 'new' && draft && <NewContract draft={draft} shops={draftShops} wide={wide} off={off} saving={saving} error={newError} today={today} onDraft={setDraft} onSubmit={handleCreate} onClose={() => goTab('clients')} />;
-    const shopsList = <Shops shops={shopRows} wide={wide} onShop={enterShop} onAll={() => goTab('clients')} />;
+    // The settings are offered where they can work: the new rules let the admin read the terms, and the server has answered
+    const shopsList = <Shops shops={shopRows} wide={wide} today={bishkek(serverNow())} onShop={enterShop} onAll={() => goTab('clients')} onTerm={setTermShop} onSettings={tenants.map && ways ? () => setNewShops(true) : undefined} />;
     const logins = atShops ? <Logins {...people} moving={migrating} onMove={handleMigrateAll} /> : <Staff {...people} onBack={() => goTab('more')} />;
     const help = <Help wide={wide} onBack={() => goTab('more')} />;
     const subscription = tab === 'plan' && tenant && term && (
@@ -1201,7 +1224,7 @@ export default function App() {
           : tab === 'cash' ? <div className="mc phone"><CashPhone {...cash} /></div>
           : tab === 'clients' ? (blank ? <EmptyClients {...first} /> : <ClientsPhone {...list} />)
           : tab === 'shops' ? shopsList : tab === 'users' ? logins : tab === 'help' ? help
-          : tab === 'more' ? <More role={nav.role} atShops={atShops} plan={plan} onTab={goTab} {...exits} who={currentUser.login} shop={here} live={live} shut={shopClients.length - live} shops={shopRows.length} logins={staffHere.length - (isAdmin ? 0 : 1)} />
+          : tab === 'more' ? <More role={nav.role} atShops={atShops} plan={plan} mail={people.onMail && ((auth.currentUser && mailOf(auth.currentUser)) ?? '')} onMail={people.onMail} onTab={goTab} {...exits} who={currentUser.login} shop={here} live={live} shut={shopClients.length - live} shops={shopRows.length} logins={staffHere.length - (isAdmin ? 0 : 1)} />
           : <div className="was"><div className="mc">{notes}</div>{reports}</div>}
         <TabBar {...nav} />
       </>
@@ -1217,7 +1240,7 @@ export default function App() {
         {screen()}
 
         {picker && <Picker kind={picker} clients={shopClients} today={today} shopOf={shopOf} onClose={() => setPicker(null)} onPerson={(c) => openClient(c, picker === 'pay' ? 'pay' : 'card')} />}
-        {refused && aboutTerm && <Refuse {...aboutTerm} what={refused} onClose={() => setRefused(null)} />}
+        {refused && aboutShop(refused.shop) && <Refuse {...aboutShop(refused.shop)!} what={refused.what} onClose={() => setRefused(null)} />}
         {ordering && <OrderSheet sort={sortMode} period={period} count={filteredClients.length} onSort={pickSort} onPeriod={pickPeriod} onClose={() => setOrdering(false)} />}
         {menuOpen && selectedClient && (
           <ContractMenu c={selectedClient} onClose={() => setMenuOpen(false)}
@@ -1232,6 +1255,15 @@ export default function App() {
         {editingNow && <EditSheet c={editingNow} today={today} saving={saving} error={editError} onSave={handleEdit} onClose={() => setEditing(null)} />}
         {adding && currentUser && <NewLogin users={users} shops={draftShops} tenant={isAdmin ? selectedTenantFilter : currentUser.tenantId!} onClose={() => setAdding(false)} />}
         {changingPassword && currentUser && <PasswordSheet who={currentUser.login} onDone={() => { setChangingPassword(false); setToast('Пароль изменён'); }} onClose={() => setChangingPassword(false)} />}
+        {termShop && currentUser && tenants.map?.get(termShop) && <ShopTerm name={shopName(termShop)} tenant={tenants.map.get(termShop)!} by={currentUser.login} onSaid={setToast} onClose={() => setTermShop(null)} />}
+        {newShops && currentUser && <NewShops ways={ways} onSaid={setToast} onClose={() => setNewShops(false)} />}
+        {/* Lives longer than the sign-in: the opened letter ends it, and the window says why */}
+        {mailing && <Mail login={mailing} onSaid={setToast} onClose={() => setMailing(null)} onAgain={async (who) => {
+          setMailing(null);
+          if (auth.currentUser) await signOut(auth);
+          localStorage.setItem('installments-saved-login', who);
+          setLogin(who);
+        }} />}
         {aside === 'forgot' && <Forgot login={login} onLogin={setLogin} onClose={() => setAside(null)} />}
         {aside === 'app' && <InApp make={!!join} onSaid={setToast} onClose={() => setAside(null)} />}
         {question && <Ask q={question} />}

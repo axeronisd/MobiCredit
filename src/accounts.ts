@@ -1,8 +1,8 @@
 // Logins: who they are, how they are made, moved from the old sign-in and changed.
 import { deleteDoc, doc, setDoc } from 'firebase/firestore';
-import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import type { UserAccount } from './types';
-import { auth, authPassword, createLogin, db } from './firebase';
+import { changePassword, confirm, loginSaved } from './account';
+import { auth, createLogin, db } from './firebase';
 
 export type Role = UserAccount['role'];
 
@@ -15,7 +15,7 @@ export const isStaffRole = (r: Role) => r === 'viewer' || r === 'cashier';
 // (users/usr-... with a plain password) moves to Firebase Auth with the same login, password and shop.
 // Contracts are not touched: they stay linked to the same shop id.
 export const migrateLegacyAccount = async (legacy: UserAccount, pass: string) => {
-  const uid = await createLogin(legacy.login, pass);
+  const uid = await createLogin(legacy.login, pass, legacy.id);
   // passwordHash: '' keeps the record valid for the old rules that are live during the move
   await setDoc(doc(db, 'users', uid), {
     id: uid, login: legacy.login, role: legacy.role, tenantId: legacy.id, createdAt: legacy.createdAt, passwordHash: '',
@@ -43,10 +43,12 @@ export async function createAccount(login: string, password: string, role: Role,
     await setDoc(doc(db, 'users', uid), {
       id: uid, login: l, role, tenantId: (role !== 'admin' && tenant) || uid, createdAt: new Date().toLocaleDateString('ru-RU'),
     });
+    loginSaved(l);
     return {};
   } catch (error: any) {
     console.error('Create login failed', error);
     if (error?.code === 'auth/email-already-in-use') return { login: `Логин «${l}» уже занят: возможно, им пользовался удалённый человек. Возьмите другой.` };
+    if (error?.code === 'former-password') return { password: 'Этот пароль был у прежнего человека с таким логином. Придумайте другой.' };
     return { other: error?.code === 'permission-denied'
       ? 'База не разрешила сохранить. Если новые правила базы ещё не опубликованы, сначала опубликуйте их.'
       : 'Логин не создан: сервер не ответил. Проверьте связь и нажмите ещё раз.' };
@@ -57,12 +59,13 @@ export async function changeOwnPassword(old: string, fresh: string): Promise<{ o
   const user = auth.currentUser;
   if (!user?.email) return { other: 'Вход устарел. Выйдите и войдите снова.' };
   try {
-    await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, authPassword(old)));
-    await updatePassword(user, authPassword(fresh.trim()));
+    await confirm(user, old);
+    await changePassword(user, fresh.trim());
     return {};
   } catch (error: any) {
     console.error('Password change failed', error);
     if (error?.code === 'auth/invalid-credential' || error?.code === 'auth/wrong-password') return { old: 'Текущий пароль введён неверно' };
+    if (error?.code === 'auth/weak-password') return { fresh: 'От 8 знаков, нужны буквы и цифры' };
     return { other: error?.code === 'auth/too-many-requests' ? 'Слишком много попыток. Подождите пару минут.' : 'Не удалось сменить пароль. Проверьте связь и повторите.' };
   }
 }

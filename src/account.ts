@@ -142,6 +142,36 @@ export const changePassword = async (user: User, password: string) => {
   demand(password, !!realEmail(user));
   await updatePassword(user, authPassword(password));
 };
+// ---- a login given out by a shop or the admin. `auth` belongs to a throwaway app, so nobody is signed out.
+// A deleted person keeps the account in Firebase, only the profile is gone. Such an account is taken over, but never with the
+// password it had: the former person knows it. `shopOf` reads the profile of that account: null when there is none.
+// `movedFrom`: the old record that moves here, its own password stays.
+const known = new Map<string, { pass: string; own: boolean }>(); // passwords that opened an account without a profile; `own`: this page has made it
+export const loginSaved = (login: string) => { known.delete(loginToEmail(login)); }; // the profile is written, from now on the login is taken
+export async function takeLogin(auth: Auth, shopOf: (uid: string) => Promise<string | null>, login: string, password: string, movedFrom?: string): Promise<string> {
+  const email = loginToEmail(login), pass = authPassword(password), was = known.get(email);
+  try {
+    const { uid } = (await createUserWithEmailAndPassword(auth, email, pass)).user;
+    known.set(email, { pass, own: true });
+    return uid;
+  } catch (e: any) {
+    if (e?.code !== 'auth/email-already-in-use') throw e;
+    const by = (p?: string) => (p ? signInWithEmailAndPassword(auth, email, p).then((r) => r.user, (x) => { if (notFit(x)) return null; throw x; }) : null);
+    const user = await by(pass) ?? await by(was?.pass);
+    if (!user) throw e;
+    const shop = await shopOf(user.uid);
+    if (shop !== null && shop !== movedFrom) throw e;
+    if (movedFrom) return user.uid; // also when it moved last time and only the old record was left
+    if (!was?.own && (!was || was.pass === pass)) {
+      known.set(email, { pass, own: false });
+      throw Object.assign(new Error('The password of a deleted person'), { code: 'former-password' });
+    }
+    if (was.pass !== pass) await updatePassword(user, pass);
+    known.set(email, { pass, own: true });
+    return user.uid;
+  }
+}
+
 // The address changes only when the link in the letter is opened; until then everything is as before.
 export async function addEmail(user: User, password: string, email: string) {
   await confirm(user, password);

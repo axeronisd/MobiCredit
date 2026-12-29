@@ -112,6 +112,20 @@ await check('passwords: 8 with letters and digits by email, 4 as before for logi
   await me.changePassword(user, '4321');
   assert.equal((await me.enter(device(), `short${run}`, '4321')).uid, user.uid);
 });
+await check('a login given out twice: only a deleted person can be replaced, and not with their password', async () => {
+  const shopOf = async (uid) => (await db.doc(`users/${uid}`).get()).data()?.tenantId ?? null, take = (login, password, from) => me.takeLogin(device(), shopOf, login, password, from), can = (login, password) => me.enter(device(), login, password, false).then((u) => u.uid, () => null);
+  const taken = { code: 'auth/email-already-in-use' }, former = { code: 'former-password' };
+  const login = `kas${run}`, uid = await take(login, '1234'); await profile(uid, login, 'cashier'); me.loginSaved(login);
+  await assert.rejects(take(login, '1234'), taken); await assert.rejects(take(login, '9999'), taken); // working: taken, whatever the password
+  await db.doc(`users/${uid}`).delete();
+  await assert.rejects(take(login, '9999'), taken); // nothing proves that the account is ours to take
+  await assert.rejects(take(login, '1234'), former); await assert.rejects(take(login, '1234'), former); assert.equal(await can(login, '1234'), uid);
+  assert.equal(await take(login, 'fresh-1'), uid); assert.equal(await can(login, '1234'), null); assert.equal(await can(login, 'fresh-1'), uid);
+  assert.equal(await take(login, 'fresh-1'), uid); // the profile was not written: the same page finishes its own work
+  // an old record that moves keeps its password; a stranger's profile with the same login stays the stranger's
+  const old = `old${run}`, moved = await take(old, '1234', `usr-${run}`); await profile(moved, old);
+  await assert.rejects(take(old, '1234', `usr-${run}`), taken); await db.doc(`users/${moved}`).update({ tenantId: `usr-${run}` }); assert.equal(await take(old, '1234', `usr-${run}`), moved); assert.equal(await can(old, '1234'), moved);
+});
 await check('browsers inside other apps', () => {
   const cases = { Instagram: 'Mozilla/5.0 (iPhone) AppleWebKit Instagram 330.0', Facebook: 'Mozilla/5.0 [FBAN/FBIOS;FBAV/450.0]', TikTok: 'Mozilla/5.0 (Linux; wv) trill_340103' };
   for (const [name, ua] of Object.entries(cases)) assert.equal(me.inApp(ua, {}), name);

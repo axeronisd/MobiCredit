@@ -294,7 +294,8 @@
 
 /* окна */
 .sheet .mid{display:flex;margin:6px auto 0} .hint{font-size:15px;margin:10px 4px 0} .sheet .scr>.tx{margin-top:18px}
-.ask>h2{font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.2} .ask>p{font-size:17px} .ask>p+p,.ask>h2+p{margin-top:8px} .tell>p{color:var(--mut)}
+.ask>h2{font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.2} .ask>p{font-size:17px} .ask>p+p,.ask>h2+p{margin-top:8px} .sheet p.ask{font-size:17px} .sheet p.ask+.ask{margin-top:8px} .sheet .sm,.sheet .ask{text-wrap:pretty} .tell>p{color:var(--mut)}
+.btn.soft{background:var(--ice);color:var(--blue)} @media (hover:hover){.btn.soft:hover{background:var(--ice2)}} .btn.soft:active{background:#c9d9ff}
 .btn.quiet2{background:none;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--edge)} .btn.quiet2:active{background:var(--ice2)}
 .btn.danger{background:none;color:var(--red);box-shadow:inset 0 0 0 1.5px var(--red)} .btn.danger:active{background:#ffdfe0}
 @media (hover:hover){.btn.quiet2:hover{background:var(--ice)}.btn.danger:hover{background:#fff0f0}}

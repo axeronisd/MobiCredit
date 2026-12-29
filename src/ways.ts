@@ -35,7 +35,8 @@ export async function askWays(): Promise<Ways | null> {
 }
 
 let last: Promise<Ways | null> | undefined;
-export const lastWays = () => (last ??= askWays());
+// One silence, for example while the connection was coming back, is not an answer for the whole visit
+export const lastWays = async () => await last ?? (last = askWays());
 
 export function useWays(online: boolean) {
   const [ways, setWays] = useState(kept);

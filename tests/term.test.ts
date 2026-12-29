@@ -1,6 +1,6 @@
 // Run: node tests/term.test.ts  What a `tenants` document means today: trial, paid, spare days, closed, free
 import assert from 'node:assert/strict';
-import { afterPayment, day, endOf, isShut, monthsTo, termOf, today, type Tenant } from '../src/term.ts';
+import { afterPayment, day, endOf, given, isShut, monthsTo, termOf, today, type Tenant } from '../src/term.ts';
 
 const at = (iso: string) => new Date(iso).getTime(), when = (iso: string) => ({ toMillis: () => at(iso) });
 const shop = (o: Partial<Tenant>): Tenant => ({ id: 't', name: 'Пример', owner: 'А', phone: '', email: '', plan: 'trial', paidUntil: when('2027-01-02T00:00+06:00'), openUntil: when('2027-01-02T00:00+06:00'), createdAt: when('2026-12-29T14:00+06:00'), ...o });
@@ -42,4 +42,15 @@ assert.equal(endOf(new Date(2027, 0, 1), 3), at('2027-01-05T00:00+06:00'));
 assert.deepEqual([termOf(hand, 0).bare, termOf(paid, 0).bare], [true, false]);
 const bald = { id: 'x', name: 'x', owner: '', phone: '', email: '', plan: 'free' } as Tenant;
 assert.deepEqual([termOf(bald, 0).kind, isShut(bald, at('2030-01-01T00:00+06:00'))], ['free', false]);
+// What the admin gives: days go on top of a running term and from today for a closed one; whoever has paid stays "paid"
+{
+  const now = at('2026-12-29T14:00+06:00'), d = (y: number, m: number, n: number) => new Date(y, m - 1, n);
+  assert.deepEqual(given(trial, { days: 7 }, now), { plan: 'trial', till: d(2027, 1, 8), bad: '' });
+  assert.deepEqual(given(paid, { days: 7 }, at('2027-08-01T10:00+06:00')), { plan: 'paid', till: d(2027, 8, 8), bad: '' });
+  assert.deepEqual(given(shop({ plan: 'free' }), { till: d(2027, 1, 28) }, now), { plan: 'paid', till: d(2027, 1, 28), bad: '' });
+  assert.deepEqual(given(paid, 'free', now), { plan: 'free', till: null, bad: '' });
+  assert.equal(given(trial, { till: d(2026, 12, 29) }, now).bad, ''); // today may be the last day
+  for (const how of [{ days: 0 }, { days: 999_999 }, { till: null }, { till: d(2026, 12, 28) }, { till: d(2199, 1, 1) }]) { const g = given(trial, how, now); assert.ok(g.bad && !g.till, JSON.stringify(how)); }
+}
+
 console.log('term: all checks passed');

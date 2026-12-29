@@ -57,5 +57,14 @@ export const monthsTo = (from: Date, to: Date) => Math.max(0, (to.getFullYear() 
 export const endOf = (day: Date, add = 0) => Date.UTC(day.getFullYear(), day.getMonth(), day.getDate() + add + 1) - ZONE;
 export const plusDays = (day: Date, n: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate() + n);
 
+// What the admin gives: a number of days, a last day, or the shop free forever. `bad` says why it cannot be given.
+export function given(t: Tenant, how: { days: number } | { till: Date | null } | 'free', now: number): { plan: Tenant['plan']; till: Date | null; bad: string } {
+  const term = termOf(t, now), day0 = today(now), days = how !== 'free' && 'days' in how ? how.days : null;
+  const till = how === 'free' ? null : 'till' in how ? how.till : days ? plusDays(term.kind === 'free' || term.kind === 'expired' ? day0 : term.until, days) : null;
+  const bad = how === 'free' ? '' : !till ? (days === null ? 'Выберите день' : 'Впишите, на сколько дней') : till < day0 ? 'Эта дата уже прошла' : till > plusDays(day0, 3660) ? 'Слишком далеко: не больше десяти лет' : '';
+  // Whoever has paid stays "paid", so that the words are about the subscription and not about free days
+  return { plan: how === 'free' ? 'free' : t.plan === 'trial' ? 'trial' : 'paid', till: bad ? null : till, bad };
+}
+
 // Near dates go without the year: "1 января", but "29 августа 2027"
 export const day = (d: Date, now: Date) => longDate(d) + (Math.abs(d.getTime() - now.getTime()) < 60 * DAY ? '' : `\u00a0${d.getFullYear()}`);

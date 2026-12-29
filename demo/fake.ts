@@ -34,7 +34,8 @@ export const deleteApp = async () => {};
 
 // ---- firebase/firestore
 const watchers = new Set<() => void>();
-export const getFirestore = () => ({});
+export const getFirestore = () => ({}), initializeFirestore = getFirestore, serverTimestamp = () => null;
+export const Timestamp = { fromMillis: (ms: number) => ({ toMillis: () => ms }) };
 export const connectFirestoreEmulator = () => {};
 export const collection = (_: unknown, col: string): Query => ({ col });
 export const where = (field: string, _: '==', value: unknown) => ({ field, value });

@@ -19,6 +19,7 @@ export const longDate = (d: Date) => d.getDate() + NB + MONTH_OF[d.getMonth()];
 export const dateY = (d: Date, today: Date) => longDate(d) + (farYear(d, today) ? NB + farYear(d, today) : '');
 export const shortDate = (d: Date) => d.getDate() + NB + (d.getMonth() === 4 ? 'мая' : MONTH_OF[d.getMonth()].slice(0, 3));
 export const time = (d: Date) => d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+export const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 export const deals = (n: number) => count(n, 'договор', 'договора', 'договоров');
 export const ROLE = { admin: 'Администратор', manager: 'Магазин', cashier: 'Кассир', viewer: 'Только просмотр' };
 export const ROLE_SHORT = { ...ROLE, admin: 'Админ', viewer: 'Просмотр' };

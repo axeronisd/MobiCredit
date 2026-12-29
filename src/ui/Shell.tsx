@@ -12,6 +12,8 @@ export interface NavProps {
   atShops: boolean; // the admin before he has entered one of the shops
   onTab: (t: Tab) => void;
   onNew?: () => void;
+  mail?: string; // the address to sign in with; an empty string: none yet; none: it is not told about
+  onMail?: () => void;
   plan?: string; // the subscription in a few words; an empty string: free forever, there is nothing to open; none: it is not told about
 }
 const isStaff = (r: Role) => r === 'cashier' || r === 'viewer';
@@ -53,14 +55,14 @@ export function Side({ tab, role, atShops, who, plan, onTab, onNew, onPassword, 
 }
 
 // One frame for the screens: on a phone the title and what is under it, on a computer the middle column
-export function Page({ title, onBack, close, stick, cls = '', id, children }: {
-  title: string; onBack?: () => void; close?: boolean; stick?: React.ReactNode; cls?: string; id?: string; children: React.ReactNode;
+export function Page({ title, onBack, close, right, stick, cls = '', id, children }: {
+  title: string; onBack?: () => void; close?: boolean; right?: React.ReactNode; stick?: React.ReactNode; cls?: string; id?: string; children: React.ReactNode;
 }) {
   return (
     <div className={`mc phone pg ${cls}`} id={id}>
       <header className="top">
         {onBack && <button type="button" className="icb" id="btn_back" onClick={onBack} aria-label={close ? 'Закрыть' : 'Назад'}><Ic n={close ? 'close' : 'back'} /></button>}
-        <h1>{title}</h1>
+        <h1>{title}</h1>{right}
       </header>
       <main><Notes />{children}</main>
       {stick && <div className="stick">{stick}</div>}
@@ -72,7 +74,7 @@ export const WidePage = ({ title, right, id, children }: { title: string; right?
 );
 
 // The rest of the menu on a phone
-export function More({ role, atShops, who, shop, live, shut, shops, logins, plan, onTab, onPassword, onExit }: Omit<NavProps, 'tab' | 'onNew'> & {
+export function More({ role, atShops, who, shop, live, shut, shops, logins, plan, mail, onMail, onTab, onPassword, onExit }: Omit<NavProps, 'tab' | 'onNew'> & {
   who: string; shop: string; live: number; shut: number; shops: number; logins: number; onPassword: () => void; onExit: () => void;
 }) {
   const staff = isStaff(role), all = Math.max(1, live + shut);
@@ -93,6 +95,7 @@ export function More({ role, atShops, who, shop, live, shut, shops, logins, plan
         {!staff && !atShops && at('staff', 'Сотрудники', logins ? count(logins, 'логин', 'логина', 'логинов') + (role === 'manager' ? ' кроме вашего' : '') : 'кассир или только просмотр', () => onTab('users'), 'tab_users')}
         {plan && at('cal', 'Подписка', plan, () => onTab('plan'), 'tab_plan')}
         {plan === '' && <li className="ever"><Ic n="cal" /><span><b>Бесплатно навсегда</b><small>вы из первых магазинов MobileCredit</small></span></li>}
+        {mail !== undefined && at('mail', 'Почта для входа', mail || 'добавьте, чтобы вернуть забытый пароль', onMail!, 'btn_mail')}
         {at('key', 'Сменить пароль', '', onPassword, 'btn_password')}
         {at('help', 'Как пользоваться', '', () => onTab('help'), 'tab_help')}
       </ul>

@@ -5,7 +5,7 @@ import { draw } from '../stack';
 import { day, type Term } from '../term';
 import { waLink } from './Contract';
 import { Ic, Sheet, SheetHead, StackView } from './parts';
-import { daysWord, NB } from './words';
+import { daysWord, NB, shortDate } from './words';
 import './term.css';
 
 export interface TermProps {
@@ -13,7 +13,7 @@ export interface TermProps {
   role: Role;
   today: Date;
   phone: string; // the owner's WhatsApp, for the cashier
-  onPlan: () => void;
+  onPlan: () => void; // the owner chooses a subscription, the admin changes the term
 }
 
 export const ended = (t: Term, today: Date) =>
@@ -26,10 +26,18 @@ export const inShort = (t: Term, today: Date) => {
     : t.kind === 'paid' ? `открыто до ${till}` : t.never ? 'ждёт оплаты' : `закончилась ${till}`;
 };
 
+// The same for the admin's list of shops; `short` fits a narrow column
+export const inWords = (t: Term, today: Date, short?: boolean) => {
+  const till = short ? shortDate(t.until) + (day(t.until, today).match(/\u00a0\d{4}$/)?.[0] ?? '') : day(t.until, today);
+  return t.kind === 'free' ? 'бесплатно навсегда' : t.kind === 'expired' ? (t.never ? 'ждёт оплаты' : `срок вышел ${till}`) : `${t.kind === 'trial' ? 'пробный' : t.kind === 'grace' ? 'запас' : t.byHand ? 'продлён' : 'оплачен'} до ${till}`;
+};
+
 // Three days left are three solid layers
 const Days = ({ n }: { n: number }) => <StackView small d={draw({ W: 12, r: 0.24, ratio: 1.75, k: 0.46, gap: 1.6, pad: 1, small: true, layers: [0, 1, 2].map((i) => ({ state: i < n ? 'paid' : 'wait', h: 4.6 })) })} />;
 const Owner = ({ p, className }: { p: TermProps; className: string }) => (p.phone ? <a className={className} href={waLink(p.phone)} target="_blank" rel="noreferrer"><Ic n="chat" s={22} />Написать хозяину</a> : null);
-const Choose = ({ p, className }: { p: TermProps; className: string }) => <button type="button" className={className} onClick={p.onPlan}>Выбрать подписку</button>;
+const Choose = ({ p, className }: { p: TermProps; className: string }) => <button type="button" className={className} onClick={p.onPlan}>{p.role === 'admin' ? 'Изменить срок' : 'Выбрать подписку'}</button>;
+// The owner pays, the admin prolongs, the cashier can only tell the owner
+const decides = (r: Role) => r === 'manager' || r === 'admin', when = (r: Role) => (r === 'admin' ? ', как только вы продлите срок' : ' сразу после оплаты подписки');
 
 // The admin sees the term next to the name of the shop (App), a login that only looks sees nothing
 export function TermBar(p: TermProps) {
@@ -62,11 +70,11 @@ export function TermBar(p: TermProps) {
 
 // A closed action is grey but can be pressed: it says why, and what to do with the money in hand
 export function Refuse({ what, onClose, ...p }: TermProps & { what: 'pay' | 'new'; onClose: () => void }) {
-  const mine = p.role === 'manager', title = !mine ? 'Платёж пока не записать' : what === 'new' ? 'Новые договоры закрыты' : 'Новые платежи закрыты';
+  const mine = decides(p.role), title = !mine ? 'Платёж пока не записать' : what === 'new' ? 'Новые договоры закрыты' : 'Новые платежи закрыты';
   return (
     <Sheet label={title} className="form" onClose={onClose}>
       <SheetHead title={title} sub={mine ? ended(p.term, p.today) : 'Срок магазина закончился'} onClose={onClose} />
-      <p className="ask" id="term_refuse">{mine ? `${what === 'new' ? 'Новый договор' : 'Платёж'} откроется сразу после оплаты подписки.${p.term.never ? '' : ' Прежние договоры и история на месте.'}` : 'Скажите хозяину магазина: платёж откроется сразу после оплаты подписки.'}</p>
+      <p className="ask" id="term_refuse">{mine ? `${what === 'new' ? 'Новый договор' : 'Платёж'} откроется${when(p.role)}.${p.term.never ? '' : ' Прежние договоры и история на месте.'}` : 'Скажите хозяину магазина: платёж откроется сразу после оплаты подписки.'}</p>
       {mine ? <Choose p={p} className="btn xl" /> : <Owner p={p} className="btn xl" />}
     </Sheet>
   );
@@ -75,7 +83,7 @@ export function Refuse({ what, onClose, ...p }: TermProps & { what: 'pay' | 'new
 // Stands where a contract has "Принять платёж"
 export const NoPay = ({ look, ...p }: TermProps & { look: string }) => (
   <>
-    <p className="line"><b>{p.role === 'manager' ? 'Платёж пока не записать' : 'Срок магазина закончился'}</b>{p.role === 'manager' ? `${ended(p.term, p.today)}. Платёж откроется сразу после оплаты подписки.` : 'Скажите хозяину магазина: платёж откроется сразу после оплаты подписки.'}</p>
-    {p.role === 'manager' ? <Choose p={p} className={`btn xl ${look}`} /> : <Owner p={p} className={`btn xl ${look}`} />}
+    <p className="line"><b>{decides(p.role) ? 'Платёж пока не записать' : 'Срок магазина закончился'}</b>{decides(p.role) ? `${ended(p.term, p.today)}. Платёж откроется${when(p.role)}.` : 'Скажите хозяину магазина: платёж откроется сразу после оплаты подписки.'}</p>
+    {decides(p.role) ? <Choose p={p} className={`btn xl ${look}`} /> : <Owner p={p} className={`btn xl ${look}`} />}
   </>
 );

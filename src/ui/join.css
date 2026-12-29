@@ -23,11 +23,13 @@
 
 .stp{display:grid;gap:8px} .stp li{display:flex;align-items:center;gap:12px;min-height:44px} .stp i{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:var(--ice);color:var(--blue);font-weight:600;font-size:15px;flex:none} .stp .ic{display:inline;vertical-align:-4px;color:var(--blue)}
 .stp+.sm{margin-top:10px} .form .sm+.btn{margin-top:14px} .sheet .or{margin:14px 0}
-.big3{margin-right:6px;width:48px;height:48px} .form>.ask+.can{margin-top:16px} .sheet .fg dd{color:var(--ink);white-space:normal} .sheet p.ask{font-size:17px} .sheet p.ask+.ask{margin-top:8px}
+.big3{margin-right:6px;width:48px;height:48px} .form>.ask+.can{margin-top:16px} .sheet .fg dd{color:var(--ink);white-space:normal}
 
 @media (max-width:330px){
   .auth .lay{right:-96px;height:min(calc(100% - 100px),210px)} .auth .say h1{font-size:25px} .auth .say p{font-size:15px} .auth.su .lay{right:-96px}
   .auth .enter{padding-inline:18px} .auth .enter h1{font-size:25px} .quiet .lnk{font-size:15px} .adr{font-size:18px}
   .auth.su .cover{--light:34% 90% at 116% 40%}
 }
-.enter .hint,.agree,.tx4,.sheet .sm,.sheet .ask{text-wrap:pretty}
+.enter .hint,.agree,.tx4{text-wrap:pretty}
+/* окна «Почта для входа» */
+.sheet .m4{margin:0 0 14px} .sheet .adr+.m4{margin-top:8px} .sheet .ask.m4{font-size:16px;color:var(--mut)} .sheet .hint.m4{color:var(--mut);font-size:15px} .sheet .give .s4{font-size:18px;overflow-wrap:anywhere} .sheet .gb{margin-top:0} .g10{margin-top:10px}

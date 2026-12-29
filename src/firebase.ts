@@ -1,10 +1,10 @@
 /// <reference types="vite/client" />
 import { initializeApp, deleteApp, FirebaseOptions } from 'firebase/app';
-import { initializeAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, browserLocalPersistence, indexedDBLocalPersistence, inMemoryPersistence, Auth } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator, doc, getDoc, runTransaction } from 'firebase/firestore';
+import { initializeAuth, connectAuthEmulator, browserLocalPersistence, indexedDBLocalPersistence, inMemoryPersistence, Auth } from 'firebase/auth';
+import { getFirestore, initializeFirestore, connectFirestoreEmulator, doc, getDoc, runTransaction } from 'firebase/firestore';
 import type { ClientInstallment } from './types';
 import liveConfig from '../firebase-applet-config.json';
-import { authPassword, loginToEmail } from './account';
+import { authPassword, loginToEmail, takeLogin } from './account';
 import { isShut, type Tenant } from './term';
 import { serverNow } from './ways';
 
@@ -23,29 +23,25 @@ const withEmulator = (a: Auth) => {
 };
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId); /* CRITICAL: The app will break without this line */
+// An empty field that got into a contract as `undefined` is left out instead of stopping the whole write
+export const db = initializeFirestore(app, { ignoreUndefinedProperties: true }, firebaseConfig.firestoreDatabaseId); /* CRITICAL: The app will break without this line */
 // Not getAuth(): on phones it makes every start wait for Google's popup sign-in scripts, which this app never uses.
 // Sign-in is kept in localStorage; IndexedDB is listed only to pick up sessions saved there before.
 export const auth = withEmulator(initializeAuth(app, { persistence: [browserLocalPersistence, indexedDBLocalPersistence] }));
 if (useEmulators) connectFirestoreEmulator(db, '127.0.0.1', 8080);
 
-// Creates (or, with the same password, reuses) a login without signing the current user out:
-// the sign-up runs in a throwaway second Firebase app.
-export async function createLogin(login: string, password: string): Promise<string> {
+// Creates a login without signing the current user out: the sign-up runs in a throwaway second Firebase app.
+export async function createLogin(login: string, password: string, movedFrom?: string): Promise<string> {
   const tmp = initializeApp(firebaseConfig, `create-${Date.now()}`);
   try {
     const tmpAuth = withEmulator(initializeAuth(tmp, { persistence: inMemoryPersistence }));
-    const email = loginToEmail(login);
-    try {
-      return (await createUserWithEmailAndPassword(tmpAuth, email, authPassword(password))).user.uid;
-    } catch (e: any) {
-      if (e?.code !== 'auth/email-already-in-use') throw e;
-      try {
-        return (await signInWithEmailAndPassword(tmpAuth, email, authPassword(password))).user.uid;
-      } catch {
-        throw e;
-      }
-    }
+    return await takeLogin(tmpAuth, async (uid) => {
+      const tmpDb = getFirestore(tmp, firebaseConfig.firestoreDatabaseId);
+      if (useEmulators) connectFirestoreEmulator(tmpDb, '127.0.0.1', 8080);
+      // Without a profile the base refuses even to say that there is none
+      const profile = await getDoc(doc(tmpDb, 'users', uid)).catch((e) => { if (e?.code === 'permission-denied') return null; throw e; });
+      return profile?.exists() ? profile.data().tenantId ?? '' : null;
+    }, login, password, movedFrom);
   } finally {
     await deleteApp(tmp);
   }
@@ -151,7 +147,7 @@ export async function changeContract(
         if (e?.code === 'permission-denied' && tries < 4) continue;
         console.error('Contract not saved', e);
         // The newest contract has no such payment, and a closed shop cannot get it later: nothing is written for sure
-        if (e?.code === 'permission-denied' && await shopClosed(paidFor)) throw new SaveError('Срок магазина закончился, поэтому платёж не записан. Новые платежи откроются сразу после оплаты подписки.', sentBefore);
+        if (e?.code === 'permission-denied' && await shopClosed(paidFor)) throw new SaveError('Срок магазина закончился, поэтому платёж не записан. Новые платежи откроются сразу после продления.', sentBefore);
         if (e?.code === 'permission-denied' && !sentBefore) throw new SaveError('Сервер не принял изменение: договор удалён или у вашего логина нет на это права. Ничего не записано.');
         if ((e?.code === 'aborted' || e?.code === 'failed-precondition') && !sentBefore) throw new SaveError('Договор сейчас меняют на другом устройстве. Ничего не записано. Попробуйте ещё раз.');
         throw unknown();
@@ -190,7 +186,7 @@ export async function createContract(contract: ClientInstallment, sentBefore = f
     } catch (e: any) {
       if (e instanceof SaveError) throw e;
       console.error('Contract not created', e);
-      if (e?.code === 'permission-denied' && await shopClosed(contract.tenantId)) throw new SaveError('Срок магазина закончился, поэтому договор не создан. Всё введённое на месте: новые договоры откроются сразу после оплаты подписки.', sentBefore);
+      if (e?.code === 'permission-denied' && await shopClosed(contract.tenantId)) throw new SaveError('Срок магазина закончился, поэтому договор не создан. Всё введённое на месте: новые договоры откроются сразу после продления.', sentBefore);
       if (e?.code === 'permission-denied' && !sentBefore) throw new SaveError('Сервер не принял договор: у вашего логина нет на это права. Договор не создан.');
       throw unknown();
     }
