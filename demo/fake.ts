@@ -10,6 +10,7 @@ const demo = makeDemo(new Date());
 const base: Record<string, Map<string, Rec>> = {
   users: new Map(demo.users.map((u) => [u.id, u])),
   clients: new Map(demo.clients.map((c) => [c.id, c])),
+  tenants: new Map(), billing: new Map(), // the shops of the preview are free forever
 };
 const logins = new Map(demo.users.map((u) => [u.login, u.id]));
 logins.set('qwerty', 'shop-1'); // the «Посмотреть демо» button signs in with this login
@@ -39,19 +40,20 @@ export const collection = (_: unknown, col: string): Query => ({ col });
 export const where = (field: string, _: '==', value: unknown) => ({ field, value });
 export const query = (q: Query, w: Query['where']): Query => ({ ...q, where: w });
 export const doc = (_: unknown, col: string, id: string): Ref => ({ col, id });
-const read = (q: Query) => ({
+const readAll = (q: Query) => ({
   metadata: { fromCache: !online },
   docs: [...base[q.col]].filter(([, d]) => !q.where || d[q.where.field] === q.where.value).map(([id, d]) => snap(id, d)),
 });
-export function onSnapshot(q: Query, _: unknown, next: (s: ReturnType<typeof read>) => void) {
+export function onSnapshot(q: Query | Ref, _: unknown, next: (s: any) => void) {
+  const read = () => ('id' in q ? { ...snap(q.id, base[q.col].get(q.id)), metadata: { fromCache: !online } } : readAll(q));
   // The first answer always counts as a server one: the preview starts with the data already loaded
-  const start = setTimeout(() => { next({ ...read(q), metadata: { fromCache: false } }); if (!online) next(read(q)); }, 300);
-  const tell = () => next(read(q));
+  const start = setTimeout(() => { next({ ...read(), metadata: { fromCache: false } }); if (!online) next(read()); }, 300);
+  const tell = () => next(read());
   watchers.add(tell);
   return () => { clearTimeout(start); watchers.delete(tell); };
 }
 export const getDoc = async (r: Ref) => { await pause(150); return snap(r.id, base[r.col].get(r.id)); };
-export const getDocs = async (q: Query) => read(q);
+export const getDocs = async (q: Query) => readAll(q);
 const put = (r: Ref, d: Rec) => { base[r.col].set(r.id, structuredClone(d)); if (r.col === 'users') logins.set(d.login.toLowerCase(), r.id); watchers.forEach((w) => w()); };
 export const setDoc = async (r: Ref, d: Rec) => { await reach(); put(r, d); };
 export const deleteDoc = async (r: Ref) => { await reach(); base[r.col].delete(r.id); watchers.forEach((w) => w()); };

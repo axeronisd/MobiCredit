@@ -4,7 +4,7 @@ import { draw } from '../stack';
 import { Bare, Ic, Mark, Notes, StackView, type IconName } from './parts';
 import { count, longDate, NB, ROLE, ROLE_SHORT, WEEKDAY } from './words';
 
-export type Tab = 'home' | 'shops' | 'clients' | 'cash' | 'reports' | 'users' | 'help' | 'more' | 'new';
+export type Tab = 'home' | 'shops' | 'clients' | 'cash' | 'reports' | 'users' | 'help' | 'more' | 'new' | 'plan';
 
 export interface NavProps {
   tab: Tab;
@@ -12,6 +12,7 @@ export interface NavProps {
   atShops: boolean; // the admin before he has entered one of the shops
   onTab: (t: Tab) => void;
   onNew?: () => void;
+  plan?: string; // the subscription in a few words; an empty string: free forever, there is nothing to open; none: it is not told about
 }
 const isStaff = (r: Role) => r === 'cashier' || r === 'viewer';
 
@@ -30,7 +31,7 @@ export function TabBar({ tab, role, atShops, onTab, onNew }: NavProps) {
   );
 }
 
-export function Side({ tab, role, atShops, who, onTab, onNew, onPassword, onExit }: NavProps & { who: string; onPassword: () => void; onExit: () => void }) {
+export function Side({ tab, role, atShops, who, plan, onTab, onNew, onPassword, onExit }: NavProps & { who: string; onPassword: () => void; onExit: () => void }) {
   const at = (k: Tab, icon: IconName, t: string) => <button type="button" id={`tab_${k}`} aria-current={tab === k ? 'page' : undefined} onClick={() => onTab(k)}><Ic n={icon} /><span>{t}</span></button>;
   return (
     <aside className="mc side">
@@ -43,9 +44,10 @@ export function Side({ tab, role, atShops, who, onTab, onNew, onPassword, onExit
         {at('reports', 'chart', 'Отчёты')}
         {atShops ? at('users', 'staff', 'Логины') : !isStaff(role) && at('users', 'staff', 'Сотрудники')}
         {isStaff(role) && <button type="button" id="btn_password" onClick={onPassword}><Ic n="key" /><span>Мой пароль</span></button>}
+        {plan && at('plan', 'cal', 'Подписка')}
         {at('help', 'help', 'Помощь')}
       </nav>
-      <div className="shop"><b>{who}</b><small>{ROLE_SHORT[role]}</small><button type="button" id="btn_logout" onClick={onExit}><Ic n="exit" s={20} /><span>Выйти</span></button></div>
+      <div className="shop"><b>{who}</b><small>{plan === '' ? 'Бесплатно навсегда' : ROLE_SHORT[role]}</small><button type="button" id="btn_logout" onClick={onExit}><Ic n="exit" s={20} /><span>Выйти</span></button></div>
     </aside>
   );
 }
@@ -70,7 +72,7 @@ export const WidePage = ({ title, right, id, children }: { title: string; right?
 );
 
 // The rest of the menu on a phone
-export function More({ role, atShops, who, shop, live, shut, shops, logins, onTab, onPassword, onExit }: Omit<NavProps, 'tab' | 'onNew'> & {
+export function More({ role, atShops, who, shop, live, shut, shops, logins, plan, onTab, onPassword, onExit }: Omit<NavProps, 'tab' | 'onNew'> & {
   who: string; shop: string; live: number; shut: number; shops: number; logins: number; onPassword: () => void; onExit: () => void;
 }) {
   const staff = isStaff(role), all = Math.max(1, live + shut);
@@ -89,6 +91,8 @@ export function More({ role, atShops, who, shop, live, shut, shops, logins, onTa
       <ul className="lst">
         {at('chart', 'Отчёты', staff ? 'файлы Excel' : 'файлы Excel, проверка остатков', () => onTab('reports'), 'tab_reports')}
         {!staff && !atShops && at('staff', 'Сотрудники', logins ? count(logins, 'логин', 'логина', 'логинов') + (role === 'manager' ? ' кроме вашего' : '') : 'кассир или только просмотр', () => onTab('users'), 'tab_users')}
+        {plan && at('cal', 'Подписка', plan, () => onTab('plan'), 'tab_plan')}
+        {plan === '' && <li className="ever"><Ic n="cal" /><span><b>Бесплатно навсегда</b><small>вы из первых магазинов MobileCredit</small></span></li>}
         {at('key', 'Сменить пароль', '', onPassword, 'btn_password')}
         {at('help', 'Как пользоваться', '', () => onTab('help'), 'tab_help')}
       </ul>

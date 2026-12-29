@@ -16,7 +16,8 @@ const HOUR = 3_600_000, DAY = 24 * HOUR, ZONE = 6 * HOUR;
 const dayNo = (ms: number) => Math.floor((ms + ZONE) / DAY); // days of Bishkek since 1970
 const dateOf = (no: number) => { const u = new Date(no * DAY); return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate()); };
 export const today = (now: number) => dateOf(dayNo(now));
-const lastDay = (until: Moment) => dayNo(until.toMillis() - 1); // the day of the end works till midnight
+const at = (m?: Moment | null) => m?.toMillis() ?? 0; // a shop made free by hand in the console may have no dates
+const lastDay = (until: number) => dayNo(until - 1); // the day of the end works till midnight
 
 export interface Term {
   kind: 'free' | 'trial' | 'paid' | 'grace' | 'expired';
@@ -24,19 +25,20 @@ export interface Term {
   left: number; // full days after today; 0 means today is the last one
   was: 'trial' | 'paid'; // what has ended or is going on
   byHand: boolean; // the admin gave this time, nobody paid for it
+  bare: boolean; // no spare days after it
   never: boolean; // opened without free days, because they had been used already
   changes: number; // the moment (server's clock) when this stops being true
 }
 
 export function termOf(t: Tenant, now: number): Term {
-  const paid = t.paidUntil.toMillis(), open = t.openUntil.toMillis(), was = t.plan === 'paid' ? 'paid' : 'trial';
+  const paid = at(t.paidUntil), open = at(t.openUntil), was = t.plan === 'paid' ? 'paid' : 'trial';
   const kind = t.plan === 'free' ? 'free' : open <= now ? 'expired' : paid <= now ? 'grace' : was;
-  const last = lastDay(kind === 'grace' ? t.openUntil : t.paidUntil), midnight = (dayNo(now) + 1) * DAY - ZONE;
+  const last = lastDay(kind === 'grace' ? open : paid), midnight = (dayNo(now) + 1) * DAY - ZONE;
   return {
     kind, was, until: dateOf(last), left: Math.max(0, last - dayNo(now)),
     // A payment always adds spare days on top (unless the admin switched them off), a change by hand never does
-    byHand: t.plan === 'paid' && !!t.changedBy && paid === open,
-    never: t.plan === 'trial' && !!t.createdAt && open <= t.createdAt.toMillis(),
+    byHand: t.plan === 'paid' && !!t.changedBy && paid === open, bare: paid === open,
+    never: t.plan === 'trial' && !!t.createdAt && open <= at(t.createdAt),
     changes: Math.min(midnight, ...[paid, open].filter((x) => x > now)),
   };
 }
@@ -44,7 +46,7 @@ export const isShut = (t: Tenant | null | undefined, now: number) => !!t && term
 
 // What a payment made now would give. The server counts the same way (api/index.ts, settle).
 export const afterPayment = (t: Tenant, days: number, now: number) => {
-  const end = Math.max(now, t.paidUntil.toMillis()) + days * DAY;
+  const end = Math.max(now, at(t.paidUntil)) + days * DAY;
   return dateOf(dayNo(Math.ceil((end + ZONE) / DAY) * DAY - ZONE - 1));
 };
 

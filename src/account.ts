@@ -36,7 +36,7 @@ export class ApiError extends Error {
 export async function api<T = { ok: true }>(path: string, body: object, user?: User | null): Promise<T> {
   const token = user && await user.getIdToken();
   const r = await fetch(`/api/${path}`, {
-    method: 'POST', headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body),
+    method: 'POST', headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(30_000),
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new ApiError(r.status, data);
@@ -44,7 +44,7 @@ export async function api<T = { ok: true }>(path: string, body: object, user?: U
 }
 
 // What a refusal means for the person: no connection, too many tries, or something else
-export const noAnswer = (e: any) => e?.code === 'auth/network-request-failed' || e?.code === 'auth/timeout' || e instanceof TypeError;
+export const noAnswer = (e: any) => e?.code === 'auth/network-request-failed' || e?.code === 'auth/timeout' || e?.name === 'TimeoutError' || e instanceof TypeError;
 export const tooOften = (e: any) => e?.code === 'auth/too-many-requests' || e?.code === 'auth/quota-exceeded' || e?.status === 429;
 
 const notFit = (e: any) => ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-login-credentials'].includes(e?.code);

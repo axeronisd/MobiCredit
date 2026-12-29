@@ -3,7 +3,7 @@ import { ClientInstallment, UserAccount } from './types';
 import { contractsReport, scheduleReport, paymentsReport, contractStatus, balanceProblems, balanceReport, downloadCsv } from './report';
 import { applyPayment, undoPayment, editContract, dueWithin, sortClients, SORT_LABEL, SortMode, type ContractTerms } from './contract';
 import { printSchedule } from './print';
-import { homeGroups, matches, owedNow, shopTotals } from './plan';
+import { homeGroups, matches, owedNow, shopTotals, takenInMonth, takenOn } from './plan';
 import { contractOf, newDraft, sameContract, type Draft } from './draft';
 import { isLegacy, isStaffRole, migrateLegacyAccount, tenantOf } from './accounts';
 import { Ask, Ic, Mini, Note, NotesCtx, StackDefs, useWide, type Question } from './ui/parts';
@@ -20,21 +20,28 @@ import { Logins, NewLogin, PasswordSheet, Staff } from './ui/Users';
 import { Help } from './ui/Help';
 import { EmptyClients, EmptySlab, EmptyWide, LoadingPhone, LoadingWide, More, Side, TabBar, Trouble, type Tab } from './ui/Shell';
 import { later } from './ui/later';
+import { inShort, NoPay, Refuse, TermBar, type TermProps } from './ui/Term';
 import { longDate, NB, ROLE_SHORT, som, time } from './ui/words';
 import { collection, doc, deleteDoc, onSnapshot, query, where, getDoc, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type OAuthCredential, type User } from 'firebase/auth';
 import { db, auth, handleFirestoreError, OperationType, changeContract, createContract, SaveError, loginToEmail, authPassword } from './firebase';
 import { ApiError, enter, enterWithGoogle, googleTrouble, inApp, joinGoogle, noAnswer, realEmail, stepOf, tooOften } from './account';
-import { lastWays, useWays } from './ways';
+import { useTenants } from './tenants';
+import { termOf, today as bishkek } from './term';
+import { lastWays, serverNow, useWays } from './ways';
 
 // Come later than the first screen: few people need them on a given day
 const Join = later(() => import('./ui/Join').then((m) => m.Join));
 const Forgot = later(() => import('./ui/Forgot').then((m) => m.Forgot));
 const InApp = later(() => import('./ui/Forgot').then((m) => m.InApp));
+const Plan = later(() => import('./ui/Plan').then((m) => m.Plan));
+const Welcome = later(() => import('./ui/Welcome').then((m) => m.Welcome));
 
 // The page behind a letter from Firebase leads here
 const came = new URLSearchParams(location.search);
 const cameNote = came.has('mail') ? 'Почта подтверждена. Войдите с ней и своим паролем.' : came.has('pass') ? 'Пароль изменён. Войдите с новым.' : null;
+// Back from Finik: the number of the payment stays in the address until its answer has been seen
+const cameBill = /^[0-9a-f-]{36}$/.test(came.get('paid') ?? '') ? came.get('paid') : null;
 if (cameNote) history.replaceState(null, '', location.pathname);
 
 // The old version kept users signed in with the password saved in the browser: take it once so the update
@@ -91,7 +98,7 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
-  const [loginNote, setLoginNote] = useState(cameNote);
+  const [loginNote, setLoginNote] = useState(cameNote ?? (cameBill && 'Войдите, чтобы увидеть, прошла ли оплата.'));
   // Somebody on the way to a shop of their own: filling the form, or already signed in but without a shop
   const [join, setJoin] = useState<{ user: User | null; step: 'signup' | 'mail' | 'new' } | null>(null);
   const [google, setGoogle] = useState<OAuthCredential | null>(null); // came through Google just now
@@ -107,6 +114,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [ordering, setOrdering] = useState(false); // order and period of the list
   const [adding, setAdding] = useState(false); // new login
+  const [refused, setRefused] = useState<'pay' | 'new' | null>(null); // a closed action was pressed
   const [changingPassword, setChangingPassword] = useState(false);
   const [helpOut, setHelpOut] = useState(false); // help opened from the sign-in form
 
@@ -145,6 +153,7 @@ export default function App() {
   useEffect(() => { if (ways?.launched && !currentUser) import('./ui/Join').catch(() => {}); }, [ways?.launched, !currentUser]);
   const [dataLoadError, setDataLoadError] = useState(false);
   const [dataRetry, setDataRetry] = useState(0);
+  const tenants = useTenants(currentUser, dataRetry);
 
   useEffect(() => {
     let active = true;
@@ -274,7 +283,21 @@ export default function App() {
   const selectedClient = openedClient && (clients.find((c) => c.id === openedClient.id) ?? (created?.id === openedClient.id ? created : null));
   const listScrollPos = useRef(0);
 
+  // The term of the shop on the screen. A shop without a record is free forever and has no term at all.
+  const tenant = tenants.map?.get((currentUser?.role === 'admin' ? selectedTenantFilter : currentUser?.tenantId) ?? '');
+  const term = tenant && termOf(tenant, serverNow());
+  const shut = term?.kind === 'expired' && currentUser?.role !== 'admin'; // new contracts and payments are closed, the rest works
+
+  const [bill, setBill] = useState(cameBill);
+  const forgetBill = () => { setBill(null); if (location.search) history.replaceState(null, '', location.pathname); };
+  useEffect(() => {
+    if (!bill || !currentUser || !tenants.ready) return;
+    if (term && term.kind !== 'free' && currentUser.role === 'manager') setActiveTab('plan');
+    else forgetBill();
+  }, [bill, currentUser, tenants.ready]);
+
   const openClient = (c: ClientInstallment, to: 'pay' | 'card') => {
+    if (to === 'pay' && shut) return setRefused('pay');
     if (view === 'list') listScrollPos.current = window.scrollY;
     setPicker(null);
     setSelectedClient(c);
@@ -461,8 +484,9 @@ export default function App() {
       if (auth.currentUser && auth.currentUser !== join!.user) setProfileRetry((n) => n + 1);
     }
   };
-  const handleOpenedShop = () => {
+  const handleOpenedShop = (paid: boolean) => {
     localStorage.setItem('installments-saved-login', join!.user!.email ?? '');
+    setActiveTab(paid ? 'plan' : 'home'); // opened without free days: the first thing it needs is the subscription
     setProfileRetry((n) => n + 1);
   };
   const handleOpened = async () => {
@@ -587,6 +611,7 @@ export default function App() {
   const draftTenant = draftShops ? draft?.shop ?? '' : currentUser?.role === 'admin' ? selectedTenantFilter : currentUser?.tenantId ?? '';
 
   const openNew = () => {
+    if (shut) return setRefused('new');
     setDraft((d) => d ?? newDraft(new Date()));
     if (activeTab !== 'new') show('new');
   };
@@ -835,8 +860,10 @@ export default function App() {
   const seesMarkup = currentUser?.role !== 'cashier'; // the shop's earnings are not for the cashier
   const atShops = isAdmin && selectedTenantFilter === 'all'; // the admin first sees the list of shops
   const shopOf = atShops ? (c: ClientInstallment) => shopName(c.tenantId) : undefined;
+  // The owner is told about the subscription once there is one; a shop from before it is free forever
+  const plan = currentUser?.role !== 'manager' ? undefined : term && term.kind !== 'free' ? inShort(term, bishkek(serverNow())) : tenants.map && (term || ways?.launched) ? '' : undefined;
   // The day and the till belong to one shop, so outside a shop the list of shops stands in their place
-  const tab: Tab = atShops && (activeTab === 'home' || activeTab === 'cash') ? 'shops' : !atShops && activeTab === 'shops' ? 'home' : activeTab;
+  const tab: Tab = atShops && (activeTab === 'home' || activeTab === 'cash') ? 'shops' : (!atShops && activeTab === 'shops') || (activeTab === 'plan' && !plan) ? 'home' : activeTab;
 
   // The accepted payment as the server has it now; if another device cancelled it, there is nothing to show
   const paidContract = accepted && (clients.find((c) => c.id === accepted.saved.id && c.paymentLog?.some((e) => e.id === accepted.entryId)) ?? accepted.saved);
@@ -850,9 +877,15 @@ export default function App() {
   }, [shopClients]);
   const shown = selectedClient ?? (!wide ? null : tab === 'home' ? firstOfDay : tab === 'clients' ? filteredClients[0] ?? null : null);
 
-  const openPerson = (c: ClientInstallment) => openClient(c, !wide && canPay && c.totalRemaining > 0 && just?.id !== c.id ? 'pay' : 'card');
+  const openPerson = (c: ClientInstallment) => openClient(c, !wide && canPay && !shut && c.totalRemaining > 0 && just?.id !== c.id ? 'pay' : 'card');
+  const aboutTerm: TermProps | null = tenant && term && currentUser ? { term, role: currentUser.role, today: bishkek(serverNow()), phone: tenant.phone ?? '', onPlan: () => { setRefused(null); goTab('plan'); } } : null;
+  // The first days of a shop: few contracts and nobody to wait for yet. "Остальное потом" is remembered by this device.
+  const stepsKey = `mc-steps-${currentUser?.tenantId}`, [, setStepsOff] = useState(''), stepsOff = !!localStorage.getItem(stepsKey);
+  const starting = currentUser?.role === 'manager' && !!term && !shut && clients.length <= 5 && !firstOfDay && (!stepsOff || (clients.length > 0 && !takenOn(takenInMonth(clients, today), today).length));
   const contractProps = (c: ClientInstallment): ContractProps => ({
     c, today, signedOn: getClientCreatedAt(c), shop: shopOf?.(c), canPay, canEdit, markup: seesMarkup,
+    // On the home screen the same button already stands above, so this one is quieter
+    noPay: aboutTerm && shut && canPay && <NoPay {...aboutTerm} look={!wide ? '' : tab === 'home' ? 'line' : 'white'} />,
     message: paymentError && !paying ? { bad: true, text: paymentError } : paymentSuccess ? { bad: false, text: paymentSuccess } : null,
     onPay: () => openClient(c, 'pay'),
     onUndo: (id) => handleUndoPayment(c, id),
@@ -868,7 +901,7 @@ export default function App() {
   const here = isAdmin && !atShops ? shopName(selectedTenantFilter) : shopLogin(currentUser?.tenantId) || currentUser?.login || '';
   const home = {
     clients: shopClients, today, title: here, just, selected: shown?.id, canPay, canEdit, shopOf,
-    onPerson: openPerson, onPick: setPicker, onNew: openNew, onHelp: () => goTab('help'), onAll: (k: 'late' | 'today' | 'week') => showTab(k === 'late' ? 'overdue' : k),
+    onPerson: openPerson, onPick: (k: 'pay' | 'remind' | 'find') => (k === 'pay' && shut ? setRefused('pay') : setPicker(k)), onNew: openNew, onHelp: () => goTab('help'), onAll: (k: 'late' | 'today' | 'week') => showTab(k === 'late' ? 'overdue' : k),
     onReports: () => goTab('reports'), onSearch: (term: string) => { showTab('all'); setSearchTerm(term); },
   };
   const cash = { clients: shopClients, today, onPerson: (c: ClientInstallment) => { if (wide) setActiveTab('home'); openClient(c, 'card'); } };
@@ -907,11 +940,13 @@ export default function App() {
 
   const staffHere = isAdmin && !atShops ? users.filter((u) => tenantOf(u) === selectedTenantFilter) : users;
   const people = currentUser && { users: staffHere, me: currentUser, wide, onAdd: () => setAdding(true), onDelete: handleDeleteUserAccount, onPassword: () => setChangingPassword(true) };
-  const nav = currentUser && { tab, role: currentUser.role, atShops, onTab: goTab, onNew: canEdit ? openNew : undefined };
+  const nav = currentUser && { tab, role: currentUser.role, atShops, onTab: goTab, onNew: canEdit ? openNew : undefined, plan };
 
+  const atHome = tab === 'home' && (wide || view === 'list');
   const notes = (
     <>
       {isAdmin && !atShops && <p className="strip" id="shop_strip"><Ic n="shop" s={22} /><span>Вы смотрите магазин <b>{here}</b></span><button type="button" className="lnk" id="btn_leave_shop" onClick={() => enterShop('all')}>Выйти к{NB}списку</button></p>}
+      {atHome && aboutTerm && !(starting && term?.kind === 'trial' && term.left > 0) && <TermBar {...aboutTerm} />}
       {off && currentUser && <p className="note off net" role="status"><Ic n="off" /><span><b>Нет связи с сервером</b><br />{tab === 'new' ? 'Договор можно будет создать, когда она вернётся.' : 'На экране последние загруженные данные, новые платежи не запишутся, пока связь не вернётся.'}</span></p>}
     </>
   );
@@ -1124,20 +1159,27 @@ export default function App() {
     if (dataLoadError) {
       return <Trouble title="Не удалось загрузить данные" text="Проверьте соединение и повторите загрузку. Пока данные не получены, суммы и количество не показываются как нули." onRetry={() => { setUsersLoaded(false); setClientsLoaded(false); setDataRetry((n) => n + 1); }} onExit={handleLogout} />;
     }
-    const loading = !(usersLoaded && clientsLoaded), blank = !shopClients.length, first = { onNew: nav.onNew, onHelp: home.onHelp };
+    const loading = !(usersLoaded && clientsLoaded && tenants.ready), blank = !shopClients.length, first = { onNew: nav.onNew, onHelp: home.onHelp };
     const exits = { onPassword: people.onPassword, onExit: handleLogout };
     const form = tab === 'new' && draft && <NewContract draft={draft} shops={draftShops} wide={wide} off={off} saving={saving} error={newError} today={today} onDraft={setDraft} onSubmit={handleCreate} onClose={() => goTab('clients')} />;
     const shopsList = <Shops shops={shopRows} wide={wide} onShop={enterShop} onAll={() => goTab('clients')} />;
     const logins = atShops ? <Logins {...people} moving={migrating} onMove={handleMigrateAll} /> : <Staff {...people} onBack={() => goTab('more')} />;
     const help = <Help wide={wide} onBack={() => goTab('more')} />;
+    const subscription = tab === 'plan' && tenant && term && (
+      <Plan wide={wide} tenant={tenant} term={term} ways={ways} bill={bill} onForget={forgetBill} onBack={() => goTab('more')} onHome={() => goTab('home')} onSay={setToast} />
+    );
+    const welcome = starting && tab === 'home' && term && (
+      <Welcome wide={wide} shop={here} today={today} term={term} price={ways?.price.month} clients={clients} cashier={users.find((u) => u.role === 'cashier')?.login} hidden={stepsOff}
+        onHide={() => { localStorage.setItem(stepsKey, '1'); setStepsOff(stepsKey); }} onNew={openNew} onStaff={() => setAdding(true)} onPerson={(c) => { if (wide) show('clients'); openClient(c, 'card'); }} />
+    );
 
     if (wide) {
-      const right = tab === 'home' || tab === 'cash' || tab === 'clients', starts = blank && (tab === 'home' || tab === 'clients');
+      const right = (tab === 'home' && !welcome) || tab === 'cash' || tab === 'clients', starts = blank && (tab === 'home' || tab === 'clients');
       return (
-        <div className={loading || right || tab === 'shops' || tab === 'new' || (tab === 'users' && !atShops) ? 'desk' : 'desk two'}>
+        <div className={loading || right || welcome || tab === 'plan' || tab === 'shops' || tab === 'new' || (tab === 'users' && !atShops) ? 'desk' : 'desk two'}>
           <Side {...nav} {...exits} who={currentUser.login} />
-          {loading ? <LoadingWide online={online} /> : starts ? <EmptyWide {...first} /> : tab === 'home' ? <HomeWide {...home} /> : tab === 'cash' ? <CashWide {...cash} /> : tab === 'clients' ? <ClientsWide {...list} />
-            : tab === 'shops' ? shopsList : tab === 'users' ? logins : tab === 'help' ? help : form || <main>{notes}{reports}</main>}
+          {loading ? <LoadingWide online={online} /> : welcome ? welcome : starts ? <EmptyWide {...first} /> : tab === 'home' ? <HomeWide {...home} /> : tab === 'cash' ? <CashWide {...cash} /> : tab === 'clients' ? <ClientsWide {...list} />
+            : tab === 'plan' ? subscription : tab === 'shops' ? shopsList : tab === 'users' ? logins : tab === 'help' ? help : form || <main>{notes}{reports}</main>}
           {!loading && right && (
             <aside className="mc sl" aria-label={tab !== 'cash' && shown ? 'Договор' : 'Сегодня'}>
               {doneScreen || (starts ? <EmptySlab /> : tab !== 'cash' && shown ? <ContractSlab key={shown.id} {...contractProps(shown)} /> : <CashSlab {...cash} />)}
@@ -1149,16 +1191,17 @@ export default function App() {
     if (doneScreen) return doneScreen;
     if (view === 'card' && selectedClient) return <ContractPhone key={selectedClient.id} {...contractProps(selectedClient)} />;
     if (!loading && form) return form;
+    if (!loading && subscription) return subscription;
     if (!loading && tab === 'users' && !atShops) return logins;
     const live = shopClients.filter((c) => c.totalRemaining > 0).length;
     return (
       <>
         {loading ? <LoadingPhone title={currentUser.login} today={today} online={online} />
-          : tab === 'home' ? <div className="mc phone"><HomePhone {...home} /></div>
+          : welcome ? welcome : tab === 'home' ? <div className="mc phone"><HomePhone {...home} /></div>
           : tab === 'cash' ? <div className="mc phone"><CashPhone {...cash} /></div>
           : tab === 'clients' ? (blank ? <EmptyClients {...first} /> : <ClientsPhone {...list} />)
           : tab === 'shops' ? shopsList : tab === 'users' ? logins : tab === 'help' ? help
-          : tab === 'more' ? <More role={nav.role} atShops={atShops} onTab={goTab} {...exits} who={currentUser.login} shop={here} live={live} shut={shopClients.length - live} shops={shopRows.length} logins={staffHere.length - (isAdmin ? 0 : 1)} />
+          : tab === 'more' ? <More role={nav.role} atShops={atShops} plan={plan} onTab={goTab} {...exits} who={currentUser.login} shop={here} live={live} shut={shopClients.length - live} shops={shopRows.length} logins={staffHere.length - (isAdmin ? 0 : 1)} />
           : <div className="was"><div className="mc">{notes}</div>{reports}</div>}
         <TabBar {...nav} />
       </>
@@ -1168,12 +1211,13 @@ export default function App() {
   const editingNow = editing && (clients.find((c) => c.id === editing.id) ?? editing);
   return (
     <NotesCtx.Provider value={notes}>
-      <div className="app">
+      <div className={shut ? 'app shut4' : 'app'}>
         <StackDefs />
         {saving && <div className="mc busy">{!paying && !editing && tab !== 'new' && <p role="status"><span className="spin" />Записываем</p>}</div>}
         {screen()}
 
         {picker && <Picker kind={picker} clients={shopClients} today={today} shopOf={shopOf} onClose={() => setPicker(null)} onPerson={(c) => openClient(c, picker === 'pay' ? 'pay' : 'card')} />}
+        {refused && aboutTerm && <Refuse {...aboutTerm} what={refused} onClose={() => setRefused(null)} />}
         {ordering && <OrderSheet sort={sortMode} period={period} count={filteredClients.length} onSort={pickSort} onPeriod={pickPeriod} onClose={() => setOrdering(false)} />}
         {menuOpen && selectedClient && (
           <ContractMenu c={selectedClient} onClose={() => setMenuOpen(false)}

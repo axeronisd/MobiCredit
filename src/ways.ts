@@ -15,11 +15,10 @@ export interface Ways {
 }
 
 // The clock of the server: a phone with a wrong date must not close a shop or keep it open
-let shift = 0;
-export const serverNow = () => Date.now() + shift;
-
 const KEPT = 'mc-ways'; // the last answer, so that the sign-in screen does not jump when the new one comes
-const kept = (): Ways | null => { try { return JSON.parse(localStorage.getItem(KEPT) ?? 'null'); } catch { return null; } };
+const kept = (): Ways & { shift?: number } | null => { try { return JSON.parse(localStorage.getItem(KEPT) ?? 'null'); } catch { return null; } };
+let shift = kept()?.shift ?? 0;
+export const serverNow = () => Date.now() + shift;
 
 export async function askWays(): Promise<Ways | null> {
   const asked = Date.now();
@@ -27,7 +26,7 @@ export async function askWays(): Promise<Ways | null> {
     const r = await fetch('/api/ways', { signal: AbortSignal.timeout?.(10_000) }), w = r.ok ? await r.json() as Ways : null;
     if (!w?.price?.month || !w.now) throw new Error('no server');
     shift = w.now - (asked + Date.now()) / 2;
-    localStorage.setItem(KEPT, JSON.stringify(w));
+    localStorage.setItem(KEPT, JSON.stringify({ ...w, shift }));
     return w;
   } catch {
     localStorage.removeItem(KEPT);

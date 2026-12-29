@@ -1,0 +1,11 @@
+/* Первые дни магазина */
+.wel h1{font-size:36px;font-weight:700;letter-spacing:-.04em;line-height:1.05} .wel .pale{margin-top:10px}
+.ste{margin:12px 0 6px;display:grid} .ste button{display:flex;align-items:center;gap:14px;width:100%;min-height:68px;padding:8px 16px;border-radius:14px;line-height:1.3} .ste button>span{flex:1} .ste b{display:block;font-weight:600;font-size:17px} .ste small{color:var(--mut)} .ste button>.ic:first-child{color:var(--blue)} .ste button>.ic:last-child{color:var(--mut)}
+.ste li+li:not(:has(.nowb)):not(li:has(.nowb)+li){border-top:1px solid var(--line)}
+.ste .nowb{background:var(--blue);color:#fff;border-radius:20px;min-height:78px;padding:10px 16px;margin:4px 0} .ste .nowb small{color:var(--pale)} .ste .nowb>.ic.ic{color:#fff}
+.ste .did{display:flex;align-items:center;gap:16px;min-height:52px;padding:4px 18px;color:var(--mut)} .ste .did span{overflow-wrap:anywhere}
+@media (hover:hover){.ste button:hover{background:var(--ice)} .ste .nowb:hover{background:var(--blue2)}} .ste button:active{background:var(--ice2)} .ste .nowb:active{background:var(--blue3)}
+.lnk.mid{display:flex;margin:10px auto 0} .mid+.grp{margin-top:14px} .day+.grp{margin-top:20px} .wc{max-width:600px} .wc .ste{margin-top:0}
+.stp{display:grid;gap:8px} .stp li{display:flex;align-items:center;gap:12px;min-height:44px} .stp i{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:var(--ice);color:var(--blue);font-weight:600;font-size:15px;flex:none} .stp .ic{display:inline;vertical-align:-4px;color:var(--blue)} .stp+.sm{margin-top:10px} .sm+.btn{margin-top:14px!important}
+.big.dt{font-size:34px;letter-spacing:-.04em;line-height:1.1;white-space:normal;margin:6px 0 8px}
+@media (max-width:330px){.wel h1{font-size:30px} .big.dt{font-size:29px} .ste button{gap:10px;padding-inline:8px}}

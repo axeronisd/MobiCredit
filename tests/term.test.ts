@@ -38,4 +38,8 @@ assert.equal(day(afterPayment(trial, 366, at('2027-03-10T14:00+06:00')), today(a
 assert.deepEqual([monthsTo(new Date(2026, 11, 29), new Date(2027, 7, 29)), monthsTo(new Date(2026, 11, 29), new Date(2027, 7, 28)), monthsTo(new Date(2026, 11, 29), new Date(2026, 11, 30))], [8, 7, 0]);
 assert.equal(endOf(new Date(2027, 0, 1)), at('2027-01-02T00:00+06:00'));
 assert.equal(endOf(new Date(2027, 0, 1), 3), at('2027-01-05T00:00+06:00'));
+// No spare days after it: warned in advance. A shop made free by hand may have no dates at all
+assert.deepEqual([termOf(hand, 0).bare, termOf(paid, 0).bare], [true, false]);
+const bald = { id: 'x', name: 'x', owner: '', phone: '', email: '', plan: 'free' } as Tenant;
+assert.deepEqual([termOf(bald, 0).kind, isShut(bald, at('2030-01-01T00:00+06:00'))], ['free', false]);
 console.log('term: all checks passed');

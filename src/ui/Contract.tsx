@@ -152,6 +152,7 @@ export interface ContractProps {
   signedOn: Date;
   shop?: string; // only the admin sees whose contract it is
   canPay: boolean;
+  noPay?: React.ReactNode; // the shop is closed: this stands in place of the payment button
   canEdit: boolean;
   markup: boolean; // the cashier does not see the shop's earnings
   message: { bad: boolean; text: string } | null;
@@ -183,7 +184,7 @@ export function ContractPhone(p: ContractProps) {
         <section className="grp"><header><h2>История</h2>{log > 0 && <span>{pays(log)}</span>}</header><History key={c.id} c={c} today={today} canPay={p.canPay} onUndo={p.onUndo} /></section>
         <section className="grp"><header><h2>Данные</h2></header><Details c={c} today={today} markup={p.markup} shop={p.shop} /></section>
       </main>
-      {p.canPay && c.totalRemaining > 0 && <div className="stick"><button type="button" className="btn xl" id="btn_take_payment" onClick={p.onPay}>{payLabel(c, today)}</button></div>}
+      {p.noPay && c.totalRemaining > 0 ? <div className="stick no4">{p.noPay}</div> : p.canPay && c.totalRemaining > 0 && <div className="stick"><button type="button" className="btn xl" id="btn_take_payment" onClick={p.onPay}>{payLabel(c, today)}</button></div>}
     </div>
   );
 }
@@ -195,7 +196,7 @@ export function ContractSlab(p: ContractProps) {
       <ContractObject slab c={c} today={today} signedOn={p.signedOn} shop={p.shop}
         menu={p.canEdit && <button type="button" className="icb" id="btn_contract_menu" onClick={p.onMenu} aria-label="Изменить или удалить договор"><Ic n="dots" /></button>} />
       <Message m={p.message} />
-      {p.canPay && c.totalRemaining > 0 && <div className="pay"><button type="button" className="btn white xl" id="btn_take_payment" onClick={p.onPay}>{payLabel(c, today)}</button></div>}
+      {p.noPay && c.totalRemaining > 0 ? <div className="pay no4">{p.noPay}</div> : p.canPay && c.totalRemaining > 0 && <div className="pay"><button type="button" className="btn white xl" id="btn_take_payment" onClick={p.onPay}>{payLabel(c, today)}</button></div>}
       <Actions c={c} today={today} onPrint={p.onPrint} />
       <section className="old"><h3>История</h3><History key={c.id} c={c} today={today} canPay={p.canPay} onUndo={p.onUndo} /></section>
       <section className="old"><h3>Данные</h3><Details c={c} today={today} markup={p.markup} shop={p.shop} /></section>

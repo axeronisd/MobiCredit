@@ -1,10 +1,12 @@
 /// <reference types="vite/client" />
 import { initializeApp, deleteApp, FirebaseOptions } from 'firebase/app';
 import { initializeAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, browserLocalPersistence, indexedDBLocalPersistence, inMemoryPersistence, Auth } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator, doc, runTransaction } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, doc, getDoc, runTransaction } from 'firebase/firestore';
 import type { ClientInstallment } from './types';
 import liveConfig from '../firebase-applet-config.json';
 import { authPassword, loginToEmail } from './account';
+import { isShut, type Tenant } from './term';
+import { serverNow } from './ways';
 
 export { authPassword, loginToEmail };
 
@@ -105,6 +107,9 @@ export class SaveError extends Error {
   }
 }
 
+// A closed shop is refused with the same word as a login without the right: look which one it was
+const shopClosed = async (tenantId?: string) => !!tenantId && isShut((await getDoc(doc(db, 'tenants', tenantId)).catch(() => null))?.data() as Tenant | undefined, serverNow());
+
 const SAVE_TIMEOUT = 20000;
 
 // The only way to change money in a contract: read it from the server, change it and write it back in one step.
@@ -117,6 +122,7 @@ export async function changeContract(
 ): Promise<ClientInstallment> {
   let sent = sentBefore;
   let expired = false;
+  let paidFor: string | undefined; // the shop, when the change is a new payment
   const unknown = () => new SaveError(sent
     ? 'Сервер не ответил, поэтому пока неизвестно, записано или нет. Не вводите заново: когда связь вернётся, нажмите ту же кнопку ещё раз, дважды не запишется.'
     : 'Нет связи с сервером. Ничего не записано. Повторите, когда связь появится.', sent);
@@ -128,6 +134,7 @@ export async function changeContract(
     if (!snap.exists()) throw new SaveError('Этот договор уже удалён. Ничего не записано.');
     const fresh = snap.data() as ClientInstallment;
     const next = change(fresh);
+    paidFor = (next.paymentLog?.length ?? 0) > (fresh.paymentLog?.length ?? 0) ? fresh.tenantId : undefined;
     if (next !== fresh) {
       sent = true;
       tx.set(ref, next);
@@ -143,6 +150,8 @@ export async function changeContract(
         // The rules compare with the newest data, so losing a race to another device may also look like a refusal
         if (e?.code === 'permission-denied' && tries < 4) continue;
         console.error('Contract not saved', e);
+        // The newest contract has no such payment, and a closed shop cannot get it later: nothing is written for sure
+        if (e?.code === 'permission-denied' && await shopClosed(paidFor)) throw new SaveError('Срок магазина закончился, поэтому платёж не записан. Новые платежи откроются сразу после оплаты подписки.', sentBefore);
         if (e?.code === 'permission-denied' && !sentBefore) throw new SaveError('Сервер не принял изменение: договор удалён или у вашего логина нет на это права. Ничего не записано.');
         if ((e?.code === 'aborted' || e?.code === 'failed-precondition') && !sentBefore) throw new SaveError('Договор сейчас меняют на другом устройстве. Ничего не записано. Попробуйте ещё раз.');
         throw unknown();
@@ -181,6 +190,7 @@ export async function createContract(contract: ClientInstallment, sentBefore = f
     } catch (e: any) {
       if (e instanceof SaveError) throw e;
       console.error('Contract not created', e);
+      if (e?.code === 'permission-denied' && await shopClosed(contract.tenantId)) throw new SaveError('Срок магазина закончился, поэтому договор не создан. Всё введённое на месте: новые договоры откроются сразу после оплаты подписки.', sentBefore);
       if (e?.code === 'permission-denied' && !sentBefore) throw new SaveError('Сервер не принял договор: у вашего логина нет на это права. Договор не создан.');
       throw unknown();
     }
