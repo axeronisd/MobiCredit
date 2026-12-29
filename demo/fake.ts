@@ -10,6 +10,8 @@ const demo = makeDemo(new Date());
 const base: Record<string, Map<string, Rec>> = {
   users: new Map(demo.users.map((u) => [u.id, u])),
   clients: new Map(demo.clients.map((c) => [c.id, c])),
+  contacts: new Map(demo.contacts.map((c) => [c.id, c])),
+  feedback: new Map(demo.feedback.map((f) => [f.id, f])),
 };
 const logins = new Map(demo.users.map((u) => [u.login, u.id]));
 logins.set('qwerty', 'shop-1'); // the «Посмотреть демо» button signs in with this login
@@ -52,13 +54,14 @@ export function onSnapshot(q: Query, _: unknown, next: (s: ReturnType<typeof rea
 }
 export const getDoc = async (r: Ref) => { await pause(150); return snap(r.id, base[r.col].get(r.id)); };
 export const getDocs = async (q: Query) => read(q);
-const put = (r: Ref, d: Rec) => { base[r.col].set(r.id, structuredClone(d)); if (r.col === 'users') logins.set(d.login.toLowerCase(), r.id); watchers.forEach((w) => w()); };
-export const setDoc = async (r: Ref, d: Rec) => { await reach(); put(r, d); };
+interface How { merge?: boolean }
+const put = (r: Ref, d: Rec, how?: How) => { base[r.col].set(r.id, structuredClone(how?.merge ? { ...base[r.col].get(r.id), ...d } : d)); if (r.col === 'users') logins.set(d.login.toLowerCase(), r.id); watchers.forEach((w) => w()); };
+export const setDoc = async (r: Ref, d: Rec, how?: How) => { await reach(); put(r, d, how); };
 export const deleteDoc = async (r: Ref) => { await reach(); base[r.col].delete(r.id); watchers.forEach((w) => w()); };
-export async function runTransaction<T>(_: unknown, work: (tx: { get(r: Ref): Promise<ReturnType<typeof snap>>; set(r: Ref, d: Rec): void }) => Promise<T>) {
+export async function runTransaction<T>(_: unknown, work: (tx: { get(r: Ref): Promise<ReturnType<typeof snap>>; set(r: Ref, d: Rec, how?: How): void }) => Promise<T>) {
   await reach();
   let write = () => {};
-  const result = await work({ get: async (r) => snap(r.id, base[r.col].get(r.id)), set: (r, d) => { write = () => put(r, d); } });
+  const result = await work({ get: async (r) => snap(r.id, base[r.col].get(r.id)), set: (r, d, how) => { write = () => put(r, d, how); } });
   write();
   return result;
 }
@@ -96,3 +99,8 @@ export const signOut = async (a: Auth) => enter(a, null);
 export const EmailAuthProvider = { credential: () => ({}) };
 export const reauthenticateWithCredential = reach;
 export const updatePassword = async () => {};
+// Letters and Google: the preview has no server, so the site does not offer them (src/ways.ts)
+const none = async (): Promise<never> => { throw fail('auth/operation-not-allowed'); };
+export const linkWithCredential = none, linkWithPopup = none, sendEmailVerification = none, sendPasswordResetEmail = none, signInWithCustomToken = none, signInWithPopup = none, verifyBeforeUpdateEmail = none;
+export const browserPopupRedirectResolver = {};
+export class GoogleAuthProvider { static credentialFromResult() { return null; } setCustomParameters() {} }

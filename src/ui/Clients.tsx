@@ -3,18 +3,15 @@ import type { ClientInstallment } from '../types';
 import { contractStatus, contractTotal, fmt, parseDot } from '../report';
 import { SORT_LABEL, type SortMode } from '../contract';
 import { paidCount } from '../plan';
-import { fullName } from './Contract';
+import { wholeTime, type Period } from '../period';
 import { Page, WidePage } from './Shell';
-import { Bare, Field, Ic, Mini, Options, Sheet, SheetHead } from './parts';
-import { daysWord, deals, NB, pays, shortDate, som } from './words';
+import { Bare, Ic, Mini, Options, Sheet, SheetHead } from './parts';
+import { PeriodFields, periodText } from './Period';
+import { NoteLine } from './Remind';
+import { daysWord, deals, fullName, pays, shortDate, som } from './words';
 
 export type StatusTab = 'all' | 'overdue' | 'today' | 'week' | 'active' | 'closed';
 export const STATUS: Record<StatusTab, string> = { all: 'Все', overdue: 'Просрочка', today: 'Сегодня', week: '7 дней', active: 'Активные', closed: 'Закрытые' };
-
-export interface Period { type: 'all' | 'week' | 'month' | 'year' | 'custom'; from: string; to: string }
-const PERIOD: Record<Period['type'], string> = { all: 'За всё время', week: 'За неделю', month: 'За месяц', year: 'За год', custom: 'Свои даты' };
-const dot = (iso: string) => iso.split('-').reverse().join('.');
-const periodText = (p: Period) => (p.type !== 'custom' ? PERIOD[p.type].toLowerCase() : [p.from && `с${NB}${dot(p.from)}`, p.to && `по${NB}${dot(p.to)}`].filter(Boolean).join(' '));
 
 export const PAGE = 30; // a long list is drawn in parts: sixty rows with stacks take half a second on a weak phone
 
@@ -64,11 +61,11 @@ function Chips({ tab, counts, onTab }: ClientsProps) {
 }
 
 const OrderButton = ({ sort, period, onOrder }: ClientsProps) => (
-  <button type="button" className="lnk srt" id="select_sort" onClick={onOrder}><Ic n="sort" s={20} /><span>{SORT_LABEL[sort]}{period.type !== 'all' && periodText(period) && `, ${periodText(period)}`}</span></button>
+  <button type="button" className="lnk srt" id="select_sort" onClick={onOrder}><Ic n="sort" s={20} /><span>{SORT_LABEL[sort]}{!wholeTime(period) && `, ${periodText(period).toLowerCase()}`}</span></button>
 );
 
 function Nobody({ term, tab, period, onReset }: ClientsProps) {
-  const when = period.type === 'all' ? '' : ` ${periodText(period)}`;
+  const when = wholeTime(period) ? '' : ` ${periodText(period).toLowerCase()}`;
   return (
     <div className="nob" id="clients_empty">
       <Bare />
@@ -107,7 +104,7 @@ export function ClientsPhone(p: ClientsProps) {
                 <li key={c.id}>
                   <button type="button" className="row" id={`client_card_${c.id}`} onClick={() => p.onPerson(c)}>
                     <Mini c={c} today={today} size={1.12} />
-                    <span className="who"><b>{fullName(c)}</b><small><Term c={c} today={today} />, {shopOf ? shopOf(c) : c.phoneModel}</small></span>
+                    <span className="who"><b>{fullName(c)}</b><small><Term c={c} today={today} />, {shopOf ? shopOf(c) : c.phoneModel}</small><NoteLine c={c} show="both" /></span>
                     <span className="amt">{som(tab === 'closed' ? contractTotal(c) : c.totalRemaining)}</span>
                   </button>
                 </li>
@@ -145,8 +142,8 @@ export function ClientsWide(p: ClientsProps) {
                   const sel = p.selected === c.id, late = contractStatus(c, today).overdueCount, what = shopOf ? shopOf(c) : c.phoneModel;
                   return (
                     <tr key={c.id} className={sel ? 'sel' : ''}>
-                      <td><button type="button" id={`client_card_${c.id}`} aria-pressed={sel} onClick={() => p.onPerson(c)}>{fullName(c)}<small className="m2">{what}</small></button></td>
-                      <td className="c2 mut">{what}</td>
+                      <td><button type="button" id={`client_card_${c.id}`} aria-pressed={sel} onClick={() => p.onPerson(c)}>{fullName(c)}<small className="m2">{what}<NoteLine c={c} show="deals" /></small><NoteLine c={c} /></button></td>
+                      <td className="c2 mut">{what}<NoteLine c={c} show="deals" /></td>
                       <td className="c2 mut">{fmt(p.signedOn(c))}</td>
                       <td><Term c={c} today={today} />{late > 1 && <small className="x">{pays(late)}</small>}</td>
                       <td><span className="mp"><Mini c={c} today={today} size={0.86} />{paidCount(c)} из {c.payments.length}</span></td>
@@ -174,13 +171,7 @@ export function OrderSheet({ sort, period, count, onSort, onPeriod, onClose }: {
       <h3>Порядок</h3>
       <Options name="sort" label="Порядок" map={SORT_LABEL} value={sort} onChange={onSort} />
       <h3>Период создания договора</h3>
-      <Options name="period" label="Период создания договора" map={PERIOD} value={period.type} onChange={(type) => onPeriod({ ...period, type })} />
-      {period.type === 'custom' && (
-        <div className="twin">
-          <Field id="period_from" label="С" type="date" value={period.from} onChange={(e) => onPeriod({ ...period, from: e.target.value })} />
-          <Field id="period_to" label="По" type="date" value={period.to} onChange={(e) => onPeriod({ ...period, to: e.target.value })} />
-        </div>
-      )}
+      <PeriodFields period={period} label="Период создания договора" onPeriod={onPeriod} />
       <button type="button" className="btn xl" id="btn_order_done" onClick={onClose}>Показать {deals(count)}</button>
     </Sheet>
   );

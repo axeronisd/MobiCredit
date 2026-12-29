@@ -2,9 +2,8 @@ import React, { useMemo, useState } from 'react';
 import type { ClientInstallment } from '../types';
 import { byDays, homeGroups, lastMonthTaken, monthPlan, stillOwed, sumOf, takenInMonth, takenOn, type Taken } from '../plan';
 import { tower, type StackLayer } from '../stack';
-import { fullName } from './Contract';
 import { Notes, OkDot, StackView } from './parts';
-import { longDate, MONTH, NB, pays, people, shortDate, som, time, WD, WEEKDAY } from './words';
+import { fullName, longDate, MONTH, NB, pays, people, shortDate, som, time, WD, WEEKDAY } from './words';
 
 const dayOf = (today: Date, d: number) => new Date(today.getFullYear(), today.getMonth(), d);
 
@@ -12,36 +11,46 @@ export const MonthHead = ({ today, taken }: { today: Date; taken: Taken[] }) => 
   <header><h2>{MONTH[today.getMonth()]}</h2><p className="mut">принято <b>{som(sumOf(taken))}</b> сом</p></header>
 );
 
-// Money by days. One control for the whole chart: a finger or the arrow keys choose a day.
-export function Bars({ today, taken, tip, scale, day: outer, onDay }: { today: Date; taken: Taken[]; tip?: boolean; scale?: boolean; day?: number; onDay?: (d: number) => void }) {
-  const [own, setOwn] = useState(today.getDate());
-  const day = outer ?? own, last = today.getDate(), pick = onDay ?? setOwn;
-  const days = useMemo(() => byDays(taken, today), [taken, today.toDateString()]);
-  const most = Math.max(...days, 1), n = days.length, date = dayOf(today, day);
-  const step = [1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6].find((s) => most / s <= 5) ?? 2e6;
-  const set = (d: number) => pick(Math.max(1, Math.min(last, d)));
+export interface Col { sum: number; under?: string; cls?: string; tip: string; say: string }
+// Money by days or months. One control for the whole chart: a finger or the arrow keys choose a column.
+export function Chart({ cols, on, last = cols.length - 1, label, cls = '', tip, scale, onPick }: {
+  cols: Col[]; on: number; last?: number; label: string; cls?: string; tip?: boolean; scale?: boolean; onPick: (i: number) => void;
+}) {
+  const n = cols.length, most = Math.max(...cols.map((c) => c.sum), 1);
+  let step = 1e3;
+  for (let i = 0; most / step > 5; i++) step *= [2, 2.5, 2][i % 3]; // 1 000, 2 000, 5 000, 10 000...
+  const set = (i: number) => onPick(Math.max(0, Math.min(last, i)));
   const at = (e: React.PointerEvent) => {
     if (e.type === 'pointermove' && !e.buttons) return;
     const r = e.currentTarget.getBoundingClientRect();
-    set(Math.ceil(((e.clientX - r.left) / r.width) * n));
+    set(Math.ceil(((e.clientX - r.left) / r.width) * n) - 1);
   };
   const key = (e: React.KeyboardEvent) => {
-    const to = { ArrowLeft: day - 1, ArrowDown: day - 1, ArrowRight: day + 1, ArrowUp: day + 1, Home: 1, End: last }[e.key];
+    const to = { ArrowLeft: on - 1, ArrowDown: on - 1, ArrowRight: on + 1, ArrowUp: on + 1, Home: 0, End: last }[e.key];
     if (to !== undefined) { e.preventDefault(); set(to); }
   };
   return (
-    <div className={tip ? 'bars chip' : 'bars'} style={{ '--x': `${(((day - 0.5) / n) * 100).toFixed(1)}%`, gridTemplateColumns: `repeat(${n},1fr)` } as React.CSSProperties}
-      role="slider" tabIndex={0} aria-label={`День, ${MONTH[today.getMonth()].toLowerCase()}`} aria-valuemin={1} aria-valuemax={last} aria-valuenow={day} aria-valuetext={`${longDate(date)}, ${som(days[day - 1])} сом`}
+    <div className={`bars ${tip ? 'chip' : ''} ${cls}`} style={{ '--x': `${(((on + 0.5) / n) * 100).toFixed(1)}%`, gridTemplateColumns: `repeat(${n},1fr)` } as React.CSSProperties}
+      role="slider" tabIndex={0} aria-label={label} aria-valuemin={1} aria-valuemax={last + 1} aria-valuenow={on + 1} aria-valuetext={cols[on].say}
       onPointerDown={at} onPointerMove={at} onKeyDown={key}>
-      {days.map((v, i) => (
-        <span key={i} className={i + 1 === day ? 'on' : i + 1 > last ? 'fut' : ''}>
-          <i style={{ height: v ? `${((v / most) * 100).toFixed(1)}%` : '3px' }} />{i % 7 === 0 && <em>{i + 1}</em>}
+      {cols.map((c, i) => (
+        <span key={i} className={i === on ? 'on' : c.cls}>
+          <i style={{ height: c.sum ? `${((c.sum / most) * 100).toFixed(1)}%` : '3px' }} />{c.under && <em>{c.under}</em>}
         </span>
       ))}
       {scale && Array.from({ length: Math.floor(most / step) + 1 }, (_, i) => <u key={i} data-v={som(i * step)} style={{ '--v': ((i * step) / most).toFixed(4) } as React.CSSProperties} />)}
-      {tip && <b className="tip">{shortDate(date)}, {WD[date.getDay()]}: <span>{som(days[day - 1])}</span></b>}
+      {tip && <b className="tip">{cols[on].tip}: <span>{som(cols[on].sum)}</span></b>}
     </div>
   );
+}
+
+export function Bars({ today, taken, day, onDay, ...look }: { today: Date; taken: Taken[]; tip?: boolean; scale?: boolean; day?: number; onDay?: (d: number) => void }) {
+  const [own, setOwn] = useState(today.getDate()), last = today.getDate();
+  const cols = useMemo(() => byDays(taken, today).map((sum, i): Col => {
+    const date = dayOf(today, i + 1);
+    return { sum, under: i % 7 === 0 ? String(i + 1) : undefined, cls: i + 1 > last ? 'fut' : '', tip: `${shortDate(date)}, ${WD[date.getDay()]}`, say: `${longDate(date)}, ${som(sum)} сом` };
+  }), [taken, today.toDateString()]);
+  return <Chart {...look} cols={cols} on={(day ?? own) - 1} last={last - 1} label={`День, ${MONTH[today.getMonth()].toLowerCase()}`} onPick={(i) => (onDay ?? setOwn)(i + 1)} />;
 }
 
 function Goal({ got, plan, prev, today, big }: { got: number; plan: number; prev: number | null; today: Date; big?: boolean }) {

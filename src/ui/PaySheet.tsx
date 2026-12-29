@@ -3,9 +3,8 @@ import type { ClientInstallment } from '../types';
 import { contractStatus, parseDot } from '../report';
 import { applyPayment } from '../contract';
 import { owedNow, paidCount } from '../plan';
-import { fullName } from './Contract';
 import { Ic, Mini, Note, Sheet } from './parts';
-import { dateY, pays, som } from './words';
+import { dateY, fullName, pays, som } from './words';
 
 // What is typed stays as it is: «100.5» must not silently turn into 1005
 export const cleanSum = (typed: string) => typed.replace(',', '.').replace(/[^\d.]/g, '').slice(0, 10);

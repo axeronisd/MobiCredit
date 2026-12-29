@@ -1,23 +1,28 @@
 import React from 'react';
 import type { Role } from '../accounts';
 import { draw } from '../stack';
+import type { Feedback } from '../notes';
 import { Bare, Ic, Mark, Notes, StackView, type IconName } from './parts';
 import { count, longDate, NB, ROLE, ROLE_SHORT, WEEKDAY } from './words';
 
-export type Tab = 'home' | 'shops' | 'clients' | 'cash' | 'reports' | 'users' | 'help' | 'more' | 'new';
+export type Tab = 'home' | 'shops' | 'clients' | 'cash' | 'analytics' | 'reports' | 'feedback' | 'users' | 'help' | 'more' | 'new';
 
 export interface NavProps {
   tab: Tab;
   role: Role;
   atShops: boolean; // the admin before he has entered one of the shops
+  fresh: number; // messages the admin has not read
   onTab: (t: Tab) => void;
   onNew?: () => void;
 }
 const isStaff = (r: Role) => r === 'cashier' || r === 'viewer';
+const Fresh = ({ n }: { n: number }) => (n ? <em className="nw" aria-label={`новых отзывов: ${n}`}>{n}</em> : null);
+export type Talk = (kind: Feedback['kind']) => void;
+export const TALK: [Feedback['kind'], IconName, string][] = [['idea', 'idea', 'Предложить улучшение'], ['problem', 'flag', 'Сообщить о проблеме']];
 
-export function TabBar({ tab, role, atShops, onTab, onNew }: NavProps) {
+export function TabBar({ tab, role, atShops, fresh, onTab, onNew }: NavProps) {
   const at = (k: Tab, icon: IconName, t: string, also: Tab[] = []) => (
-    <button type="button" id={`tab_${k}`} aria-current={tab === k || also.includes(tab) ? 'page' : undefined} onClick={() => onTab(k)}><span><Ic n={icon} /></span>{t}</button>
+    <button type="button" id={`tab_${k}`} aria-current={tab === k || also.includes(tab) ? 'page' : undefined} onClick={() => onTab(k)}><span><Ic n={icon} />{k === 'more' && <Fresh n={fresh} />}</span>{t}</button>
   );
   return (
     <nav className="mc tabs" aria-label="Разделы">
@@ -25,13 +30,13 @@ export function TabBar({ tab, role, atShops, onTab, onNew }: NavProps) {
       {at('clients', 'people', 'Клиенты')}
       {onNew && <button type="button" className="new" id="btn_add_client_trigger" onClick={onNew} aria-label="Новая рассрочка"><span><Ic n="plus" /></span>Новая</button>}
       {atShops ? at('users', 'staff', 'Логины') : at('cash', 'till', 'Касса')}
-      {at('more', 'more', 'Ещё', atShops || isStaff(role) ? ['reports', 'help'] : ['reports', 'help', 'users'])}
+      {at('more', 'more', 'Ещё', ['analytics', 'reports', 'feedback', 'help', ...(atShops || isStaff(role) ? [] : ['users' as const])])}
     </nav>
   );
 }
 
-export function Side({ tab, role, atShops, who, onTab, onNew, onPassword, onExit }: NavProps & { who: string; onPassword: () => void; onExit: () => void }) {
-  const at = (k: Tab, icon: IconName, t: string) => <button type="button" id={`tab_${k}`} aria-current={tab === k ? 'page' : undefined} onClick={() => onTab(k)}><Ic n={icon} /><span>{t}</span></button>;
+export function Side({ tab, role, atShops, fresh, reads, who, onTab, onNew, onPassword, onExit }: NavProps & { reads: boolean; who: string; onPassword: () => void; onExit: () => void }) {
+  const at = (k: Tab, icon: IconName, t: string) => <button type="button" id={`tab_${k}`} aria-current={tab === k ? 'page' : undefined} onClick={() => onTab(k)}><Ic n={icon} /><span>{t}</span>{k === 'feedback' && <Fresh n={fresh} />}</button>;
   return (
     <aside className="mc side">
       <div className="brand"><Mark s={30} /><b>MobileCredit</b></div>
@@ -40,9 +45,11 @@ export function Side({ tab, role, atShops, who, onTab, onNew, onPassword, onExit
         {atShops ? at('shops', 'shop', 'Магазины') : at('home', 'home', 'Главная')}
         {at('clients', 'people', 'Клиенты')}
         {!atShops && at('cash', 'till', 'Касса')}
+        {role !== 'cashier' && at('analytics', 'trend', 'Аналитика')}
         {at('reports', 'chart', 'Отчёты')}
         {atShops ? at('users', 'staff', 'Логины') : !isStaff(role) && at('users', 'staff', 'Сотрудники')}
         {isStaff(role) && <button type="button" id="btn_password" onClick={onPassword}><Ic n="key" /><span>Мой пароль</span></button>}
+        {atShops && reads && at('feedback', 'idea', 'Отзывы')}
         {at('help', 'help', 'Помощь')}
       </nav>
       <div className="shop"><b>{who}</b><small>{ROLE_SHORT[role]}</small><button type="button" id="btn_logout" onClick={onExit}><Ic n="exit" s={20} /><span>Выйти</span></button></div>
@@ -70,13 +77,13 @@ export const WidePage = ({ title, right, id, children }: { title: string; right?
 );
 
 // The rest of the menu on a phone
-export function More({ role, atShops, who, shop, live, shut, shops, logins, onTab, onPassword, onExit }: Omit<NavProps, 'tab' | 'onNew'> & {
-  who: string; shop: string; live: number; shut: number; shops: number; logins: number; onPassword: () => void; onExit: () => void;
+export function More({ role, atShops, fresh, reads, who, shop, live, shut, shops, logins, onTalk, onTab, onPassword, onExit }: Omit<NavProps, 'tab' | 'onNew'> & {
+  reads: boolean; onTalk?: Talk; who: string; shop: string; live: number; shut: number; shops: number; logins: number; onPassword: () => void; onExit: () => void;
 }) {
   const staff = isStaff(role), all = Math.max(1, live + shut);
   const d = draw({ W: 44, ratio: 1.9, screen: true, gap: 7, layers: [{ state: 'paid', h: 6 + (shut / all) * 34 }, { state: 'wait', h: 6 + (live / all) * 34 }] });
-  const at = (icon: IconName, t: string, about: string, go: () => void, id: string) => (
-    <li><button type="button" id={id} onClick={go}><Ic n={icon} /><span><b>{t}</b>{about && <small>{about}</small>}</span><Ic n="next" s={20} /></button></li>
+  const at = (icon: IconName, t: string, about: string, go: () => void, id: string, n = 0) => (
+    <li><button type="button" id={id} onClick={go}><Ic n={icon} /><span><b>{t}</b>{about && <small>{about}</small>}</span><Fresh n={n} /><Ic n="next" s={20} /></button></li>
   );
   return (
     <Page title="Ещё">
@@ -87,15 +94,23 @@ export function More({ role, atShops, who, shop, live, shut, shops, logins, onTa
         <StackView d={d} />
       </section>
       <ul className="lst">
+        {role !== 'cashier' && at('trend', 'Аналитика', 'наценка, приход, кто принял', () => onTab('analytics'), 'tab_analytics')}
         {at('chart', 'Отчёты', staff ? 'файлы Excel' : 'файлы Excel, проверка остатков', () => onTab('reports'), 'tab_reports')}
         {!staff && !atShops && at('staff', 'Сотрудники', logins ? count(logins, 'логин', 'логина', 'логинов') + (role === 'manager' ? ' кроме вашего' : '') : 'кассир или только просмотр', () => onTab('users'), 'tab_users')}
         {at('key', 'Сменить пароль', '', onPassword, 'btn_password')}
         {at('help', 'Как пользоваться', '', () => onTab('help'), 'tab_help')}
+        {atShops && reads && at('idea', 'Отзывы', 'идеи и проблемы из магазинов', () => onTab('feedback'), 'tab_feedback', fresh)}
+        {onTalk && TALK.map(([k, icon, t]) => <React.Fragment key={k}>{at(icon, t, '', () => onTalk(k), `btn_${k}`)}</React.Fragment>)}
       </ul>
       <button type="button" className="lnk out" id="btn_logout" onClick={onExit}><Ic n="exit" s={22} />Выйти</button>
     </Page>
   );
 }
+
+// While a screen that comes separately is on its way
+export const Opening = ({ lost, onRetry }: { lost: boolean; onRetry: () => void }) => (lost
+  ? <div className="nob" role="alert"><h2>Раздел не загрузился</h2><p>Проверьте интернет и повторите. Не помогло: обновите страницу.</p><button type="button" className="btn" id="btn_open_again" onClick={onRetry}>Повторить</button></div>
+  : <p className="mut none" role="status">Открываем…</p>);
 
 export const glass = () => draw({ W: 58, ratio: 1.95, gap: 9, screen: true, layers: Array.from({ length: 6 }, () => ({ state: 'wait', h: 9 })) });
 const Bone = ({ w, h, g, top }: { w: number | string; h: number; g?: boolean; top?: number }) => <span className={g ? 'sk g' : 'sk'} style={{ width: w, height: h, marginTop: top }} aria-hidden="true" />;

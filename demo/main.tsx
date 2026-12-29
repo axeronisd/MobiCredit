@@ -22,7 +22,7 @@ let say = (_: string) => {};
 const OFF: [string, string][] = [['a[href^="tel:"]', 'Позвонит с телефона. В пробе звонки выключены: номера выдуманы.'], ['a[href*="wa.me"]', 'Откроет WhatsApp с готовым текстом. В пробе выключено: номера выдуманы.']];
 document.addEventListener('click', (e) => {
   const off = OFF.find(([sel]) => (e.target as Element).closest?.(sel));
-  if (off) { e.preventDefault(); e.stopPropagation(); say(off[1]); }
+  if (off) { e.preventDefault(); say(off[1]); }
 }, true);
 window.open = () => { say('Откроет лист для печати. В пробе печать выключена.'); return { document: { write() {}, close() {} }, focus() {}, print() {} } as unknown as Window; };
 const click = HTMLAnchorElement.prototype.click;
@@ -51,7 +51,7 @@ function Start() {
             <ul>{WHO.map(([l, i, t, s]) => <li key={l}><button type="button" id={`as_${l}`} disabled={busy} onClick={() => go(l)}><Ic n={i} /><span><b>{t}</b><small>{s}</small></span><Ic n="next" s={20} /></button></li>)}</ul>
             <label className="cut"><input type="checkbox" checked={cut} onChange={(e) => setCut(e.target.checked)} />Показать, как всё выглядит без интернета</label>
             <button type="button" className="lnk" onClick={() => setForm(true)}>Посмотреть экран входа</button>
-            <p className="mut">Сюда возвращает кнопка «Выйти». В новом виде всё, кроме отчётов: они ещё в старом.</p>
+            <p className="mut">Сюда возвращает кнопка «Выйти».</p>
           </div>
         </main>
       )}
