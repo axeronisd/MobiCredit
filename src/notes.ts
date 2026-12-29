@@ -26,6 +26,9 @@ export interface Feedback {
 }
 
 export const FEEDBACK_MAX = 1000;
+export const FEEDBACK_A_DAY = 10;
+// The number of a message is its author, the day and the place in it: this is how the rules allow only ten a day
+export const feedbackId = (uid: string, at: Date, place: number) => `${uid}-${at.getUTCFullYear()}-${at.getUTCMonth() + 1}-${at.getUTCDate()}-${place}`;
 
 // A payment answers both the reminder and the promise. If it is cancelled later, they come back by themselves.
 const answered = (c: ClientInstallment, at: string) => c.totalRemaining === 0 || !!c.paymentLog?.some((e) => !e.cancelledAt && e.at > at);

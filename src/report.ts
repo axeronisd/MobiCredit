@@ -109,10 +109,11 @@ export function scheduleReport(clients: ClientInstallment[], shopName: (tenantId
 }
 
 // Every accepted payment with date, time and who took it; cancelled ones stay with their mark.
-export function paymentsReport(clients: ClientInstallment[], shopName: (tenantId?: string) => string) {
+// `within`: the period, by the day of the payment itself, whenever its contract was signed.
+export function paymentsReport(clients: ClientInstallment[], shopName: (tenantId?: string) => string, within: (at: Date) => boolean = () => true) {
   const head = ['Дата', 'Время', 'Магазин', 'Фамилия', 'Имя', 'ИНН / паспорт', 'Телефоны', 'IMEI', 'Сумма, сом', 'Остаток после, сом', 'Принял', 'Статус', 'Отменён', 'Отменил'];
   const time = (iso: string) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-  const all = clients.flatMap((c) => (c.paymentLog ?? []).map((e) => ({ c, e })));
+  const all = clients.flatMap((c) => (c.paymentLog ?? []).map((e) => ({ c, e }))).filter(({ e }) => within(new Date(e.at)));
   all.sort((a, b) => a.e.at.localeCompare(b.e.at));
   const rows: Cell[][] = all.map(({ c, e }) => [
     fmt(new Date(e.at)), time(e.at), shopName(c.tenantId), c.lastName, c.firstName, asText(c.inn), asText(c.phone), asText(c.imei),
