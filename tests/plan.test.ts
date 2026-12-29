@@ -1,7 +1,7 @@
 // Run: node tests/plan.test.ts  What the day, the till and the contract card show, counted from contracts
 import assert from 'node:assert/strict';
 import { applyPayment } from '../src/contract.ts';
-import { byDays, foldRows, homeGroups, lastMonthTaken, layersOf, matches, monthPlan, owedNow, paidBeforeLog, paidCount, stillOwed, sumOf, takenInMonth, takenOn } from '../src/plan.ts';
+import { byDays, foldRows, homeGroups, lastMonthTaken, layersOf, matches, monthPlan, owedNow, paidBeforeLog, paidCount, shopTotals, stillOwed, sumOf, takenInMonth, takenOn } from '../src/plan.ts';
 import { draw, tower } from '../src/stack.ts';
 import { makeDemo } from '../demo/people.ts';
 import { balanceProblems } from '../src/report.ts';
@@ -58,7 +58,8 @@ assert.equal(lastMonthTaken([applyPayment(late, 100, 'k', new Date(2026, 9, 30))
 
 // Search by a phone typed without spaces, by both phones, by a part of the name in any order
 for (const q of ['0700000100', '0555112233', '000 100', 'due айг', 'айгерим due', '350000000001000']) assert.ok(matches(due, q), q);
-assert.ok(!matches(due, '0700999'));
+assert.ok(matches(due, 'айгерим 13') && matches(due, 'due iphone'));
+assert.ok(!matches(due, '0700999') && !matches(due, 'due samsung'));
 
 // Paid before the history began is shown separately, never lost
 assert.equal(paidBeforeLog({ ...make('old', [['29.10.2026', 100, 'paid'], ['29.01.2027', 100]]), phonePrice: 200 }), 100);
@@ -84,5 +85,11 @@ for (const now of [today, new Date(2027, 0, 1, 9), new Date(2027, 1, 28, 12), ne
   assert.equal(demo.clients.filter((c) => balanceProblems(c).length).length, 0);
   assert.ok(homeGroups(demo.clients.filter((c) => c.tenantId === 'shop-1'), now).today.length >= 4);
 }
+
+// Sums of the shops: every contract is in exactly one of them, one without a shop too
+const priced = (c: ClientInstallment, tenantId: string | undefined) => ({ ...c, tenantId, phonePrice: 400 });
+const shops = shopTotals([priced(late, 'a'), priced(due, 'a'), priced(closed, 'b'), priced(week, undefined)], today);
+assert.deepEqual(shops.get('a'), { deals: 2, left: 500, all: 800, late: 1, lateSum: 100 });
+assert.deepEqual([shops.get('b')?.left, shops.get('')?.deals, shops.size], [0, 1, 3]);
 
 console.log('plan: all checks passed');

@@ -161,3 +161,39 @@ export async function changeContract(
     new Promise<never>((_, fail) => setTimeout(() => { expired = true; fail(unknown()); }, SAVE_TIMEOUT)),
   ]);
 }
+
+// Writes a new contract under the number its form got when it was opened. A repeat is safe: a number already in the base
+// is this very contract, it comes back as it is (`earlier`) and nothing is written the second time.
+export async function createContract(contract: ClientInstallment, sentBefore = false): Promise<{ saved: ClientInstallment; earlier: boolean }> {
+  let sent = sentBefore;
+  let expired = false;
+  let earlier: boolean | undefined; // seen by the first try: Firestore itself may repeat after our own write
+  const unknown = () => new SaveError(sent
+    ? 'Сервер не ответил, поэтому пока неизвестно, создан договор или нет. Не вводите заново: когда связь вернётся, нажмите ту же кнопку ещё раз, второго договора не будет.'
+    : 'Нет связи с сервером. Договор не создан. Всё введённое на месте, повторите, когда связь появится.', sent);
+  if (!navigator.onLine) throw unknown();
+  const ref = doc(db, 'clients', contract.id);
+  const work = async () => {
+    try {
+      return await runTransaction(db, async (tx) => {
+        // The rules let a shop read only its own contracts, so for a number not used yet the answer is a refusal
+        const snap = await tx.get(ref).catch((e: any) => { if (e?.code === 'permission-denied') return null; throw e; });
+        if (expired) throw unknown(); // the person already saw the message, do not write behind their back
+        earlier ??= !!snap?.exists();
+        if (snap?.exists()) return { saved: snap.data() as ClientInstallment, earlier };
+        sent = true;
+        tx.set(ref, contract);
+        return { saved: contract, earlier };
+      });
+    } catch (e: any) {
+      if (e instanceof SaveError) throw e;
+      console.error('Contract not created', e);
+      if (e?.code === 'permission-denied' && !sentBefore) throw new SaveError('Сервер не принял договор: у вашего логина нет на это права. Договор не создан.');
+      throw unknown();
+    }
+  };
+  return Promise.race([
+    work(),
+    new Promise<never>((_, fail) => setTimeout(() => { expired = true; fail(unknown()); }, SAVE_TIMEOUT)),
+  ]);
+}
