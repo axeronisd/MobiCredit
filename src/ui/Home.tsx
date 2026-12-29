@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import type { ClientInstallment, PaymentLogEntry } from '../types';
 import { contractStatus, parseDot } from '../report';
-import { reminderText, waNumber } from '../contract';
+import { phonesOf, reminderText, waNumber } from '../contract';
 import { draw } from '../stack';
 import { homeGroups, matches, owedNow, paidCount, stillOwed, sumOf, takenInMonth, takenOn, type GroupKey, type Person, type Taken } from '../plan';
-import { fullName, phonesOf, waLink } from './Contract';
+import { fullName, waLink } from './Contract';
 import { Bars, MonthHead } from './Cash';
 import { EmptyPhone, EmptyWide } from './Shell';
 import { Ic, Mark, Mini, Notes, OkDot, Sheet, SheetHead, StackView, type IconName } from './parts';
@@ -202,7 +202,7 @@ export function Picker({ kind, clients, today, shopOf, onPerson, onClose }: {
   const found = q ? clients.filter((c) => (kind === 'find' || c.totalRemaining > 0) && matches(c, q)) : [];
   const title = { pay: 'Кто платит', remind: 'Кому напомнить', find: 'Найти клиента' }[kind];
   const row = (x: Person) => {
-    const phone = kind === 'remind' ? phonesOf(x.c).find((t) => waNumber(t)) : undefined;
+    const phone = kind === 'remind' ? phonesOf(x.c.phone).find((t) => waNumber(t)) : undefined;
     return <Row key={x.c.id} p={x} today={today} shop={shopOf?.(x.c)} href={phone && waLink(phone, reminderText(x.c, today))} onOpen={() => (phone ? onClose() : onPerson(x.c))} />;
   };
   const shown = GROUPS.filter(([k]) => (kind === 'remind' ? k !== 'week' : true) && groups[k].length);

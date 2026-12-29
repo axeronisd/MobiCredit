@@ -58,6 +58,7 @@ assert.equal(lastMonthTaken([applyPayment(late, 100, 'k', new Date(2026, 9, 30))
 
 // Search by a phone typed without spaces, by both phones, by a part of the name in any order
 for (const q of ['0700000100', '0555112233', '000 100', 'due айг', 'айгерим due', '350000000001000']) assert.ok(matches(due, q), q);
+for (const phone of ['+996 700 111 222', '0700111222', '700 111 222']) for (const q of ['0700 111', '+996 700', '700111222']) assert.ok(matches({ ...due, phone }, q), `${q} in ${phone}`);
 assert.ok(matches(due, 'айгерим 13') && matches(due, 'due iphone'));
 assert.ok(!matches(due, '0700999') && !matches(due, 'due samsung'));
 

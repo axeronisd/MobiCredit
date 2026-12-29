@@ -4,7 +4,7 @@ import { checkDraft, contractOf, extraOf, newDraft, recount, sameContract, setDa
 import { contractTotal, balanceProblems } from '../src/report.ts';
 
 const now = new Date(2026, 11, 29, 15, 30);
-const full: Draft = { ...newDraft(now), price: '42000', model: 'iPhone 13', imei: '350000000001234', last: ' Касымова ', given: 'Айгерим', inn: '12345678901234', phones: ['0700 000 104', ' ', '0555 000 304'] };
+const full: Draft = { ...newDraft(now), price: '42000', model: 'iPhone 13', imei: '350000000001234', last: ' Касымова ', given: 'Айгерим', inn: '12345678901234', phones: ['700 000 104', ' ', '555000304'] };
 const sums = (d: Draft) => d.rows.map((r) => +r.sum), dates = (d: Draft) => d.rows.map((r) => r.date).join();
 
 // Number of the contract: its own for every form, starts with the time (old records take their date from it)
@@ -41,7 +41,7 @@ for (const x of [recount(full, now), d, recount({ ...full, price: '1117044', mon
   assert.equal(c.payments.reduce((s, p) => s + p.amount, 0), c.totalRemaining);
   assert.equal(contractTotal(c), c.totalRemaining);
   assert.deepEqual(balanceProblems(c), []);
-  assert.deepEqual([c.id, c.tenantId, c.lastName, c.phone], [x.id, 'shop-1', 'Касымова', '0700 000 104, 0555 000 304']);
+  assert.deepEqual([c.id, c.tenantId, c.lastName, c.phone], [x.id, 'shop-1', 'Касымова', '+996 700 000 104, +996 555 000 304']);
 }
 
 // Nothing typed: every empty field is named; the shop is asked for only when it is not known
@@ -52,9 +52,19 @@ assert.deepEqual(Object.keys(checkDraft(setSum(recount(full, now), 0, '10'), fal
 assert.deepEqual(Object.keys(checkDraft(setSum(recount(full, now), 0, '8050.5'), false)), ['mark', 'rows']);
 assert.deepEqual(Object.keys(checkDraft(setDate(recount(full, now), 2, '29.03.0027'), false)), ['rows']);
 
+// A number nobody can call is not taken, whichever of them it is; one of another country is
+const tels = (...phones: string[]) => checkDraft(recount({ ...full, phones }, now), false).phones;
+assert.equal(tels('700 000 10'), 'В номере должно быть 9 цифр после +996');
+assert.equal(tels('700 000 104', '555'), 'В номере должно быть 9 цифр после +996');
+assert.equal(tels('+7 916 123'), 'В номере не хватает цифр');
+assert.equal(tels('', ' '), 'Впишите хотя бы один телефон');
+assert.equal(tels('', '700000104'), undefined);
+assert.equal(contractOf(recount({ ...full, phones: ['+79161234567', '700000104'] }, now), 's', now).phone, '+79161234567, +996 700 000 104');
+
 // The contract found after a lost answer: the same or changed since
 const sent = contractOf(recount(full, now), 's', now);
 assert.ok(sameContract(sent, contractOf(recount(full, now), 's', new Date(2026, 11, 29, 16))));
+assert.ok(sameContract(sent, contractOf(recount({ ...full, phones: ['700000104', '555 000 304'] }, now), 's', now))); // spaces are not a change
 assert.ok(!sameContract(sent, contractOf(recount({ ...full, price: '43000' }, now), 's', now)));
 
 console.log('draft: ok');

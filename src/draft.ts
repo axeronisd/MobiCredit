@@ -1,6 +1,6 @@
 // A new contract while it is being filled in: what is typed, the schedule it gives, what is missing.
 import type { ClientInstallment } from './types';
-import { addMonths, makeSchedule, markupFor } from './contract.ts';
+import { addMonths, fullPhone, makeSchedule, markupFor, waNumber } from './contract.ts';
 import { fmt, parseDot } from './report.ts';
 
 export interface Draft {
@@ -60,6 +60,9 @@ export function setKind(d: Draft, kind: Draft['kind'], now: Date): Draft {
   return recount({ ...d, kind, mark }, now);
 }
 
+// Which number has to be corrected; -1 when all of them can be called
+export const wrongPhone = (d: Draft) => d.phones.findIndex((p) => p.trim() && !waNumber(p));
+
 export type DraftErrors = Partial<Record<'shop' | 'price' | 'mark' | 'months' | 'rows' | 'model' | 'imei' | 'last' | 'given' | 'inn' | 'phones', string>>;
 export function checkDraft(d: Draft, needsShop: boolean): DraftErrors {
   const e: DraftErrors = {}, price = num(d.price);
@@ -77,7 +80,9 @@ export function checkDraft(d: Draft, needsShop: boolean): DraftErrors {
   if (!d.last.trim()) e.last = 'Впишите фамилию';
   if (!d.given.trim()) e.given = 'Впишите имя';
   if (!d.inn.trim()) e.inn = 'Впишите ИНН или номер паспорта';
-  if (!d.phones.some((p) => p.trim())) e.phones = 'Впишите хотя бы один телефон';
+  const wrong = wrongPhone(d);
+  if (wrong >= 0) e.phones = d.phones[wrong].startsWith('+') ? 'В номере не хватает цифр' : 'В номере должно быть 9 цифр после +996';
+  else if (!d.phones.some((p) => p.trim())) e.phones = 'Впишите хотя бы один телефон';
   return e;
 }
 
@@ -90,7 +95,7 @@ export function contractOf(d: Draft, tenantId: string, now: Date): ClientInstall
     lastName: d.last.trim(),
     inn: d.inn.trim(),
     phoneModel: d.model.trim(),
-    phone: d.phones.map((p) => p.trim()).filter(Boolean).join(', '),
+    phone: d.phones.filter((p) => p.trim()).map(fullPhone).join(', '),
     imei: d.imei.trim(),
     phonePrice: price,
     markupPercent: price > 0 ? markupFor(price, total) : 0,

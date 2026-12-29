@@ -362,14 +362,14 @@
 @media (hover:hover){.mth button:not([aria-pressed=true]):hover{background:var(--ice2)}}
 .fold{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:64px;margin-top:16px;padding:8px 14px;border-radius:var(--r2);background:var(--ice);line-height:1.3} .fold b{font-weight:600} .fold small{display:block;color:var(--mut)} .fold .ic{color:var(--blue);transition:transform .15s} .fold[aria-expanded=true] .ic{transform:rotate(180deg)} .fold:disabled{cursor:default} .fold+.hint{color:var(--mut);font-size:14px;line-height:1.35;margin:10px 2px}
 .nr{display:grid;gap:6px} .nr li{display:grid;grid-template-columns:26px minmax(0,1.25fr) minmax(0,1fr);gap:6px;align-items:center} .nr span{color:var(--mut);font-size:15px;text-align:right;padding-right:4px} .nr input{height:46px;border-radius:12px} .nr input:last-child{text-align:right;font-weight:600}
-.telin{display:flex;gap:6px;margin-bottom:8px;align-items:center}
+.telin{display:flex;gap:6px;margin-bottom:8px;align-items:center} .tp{position:relative;display:block;flex:1;min-width:0} .tp i{position:absolute;left:16px;top:50%;transform:translateY(-50%);font-style:normal;font-size:17px;color:var(--mut);pointer-events:none} .tp input{padding-left:67px} .tp.far i{display:none} .tp.far input{padding-left:16px}
 .nf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 40px;max-width:900px} .nsl .contract .big{margin:4px 0 6px} .nsl .sch{margin-top:20px}
 .stick .note{margin:0 0 12px;max-width:608px;margin-inline:auto}
 
 /* окна договора */
 .menu{display:grid;gap:4px;margin:0 -6px} .menu button,.lst button{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:8px 10px;border-radius:14px;line-height:1.3} .menu b,.lst b{font-weight:600;font-size:17px;display:block} .menu small,.lst small{color:var(--mut)} .menu .ic{color:var(--blue)} .menu .red .ic{color:var(--red)}
 @media (hover:hover){.menu button:hover,.lst button:hover{background:var(--ice)}} .menu button:active,.lst button:active{background:var(--ice2)}
-.cmp{width:100%;border-collapse:collapse;margin:18px 0 10px} .cmp td,.cmp tbody th{padding:7px 0;border-top:1px solid var(--line);font-size:16px} .cmp thead td{border:0} .cmp tbody th{font-weight:400;text-align:left;color:var(--mut)} .cmp tbody td{text-align:right;white-space:nowrap} .cmp .new{font-weight:700;color:var(--blue)} .cmp thead th{font-weight:600;text-align:right;padding-bottom:8px;width:27%} .cmp thead .stk{margin:0 0 6px auto}
+.cmp{width:100%;border-collapse:collapse;margin:18px 0 10px} .cmp td,.cmp tbody th{padding:7px 0;border-top:1px solid var(--line);font-size:16px} .cmp thead td{border:0} .cmp tbody th{font-weight:400;text-align:left;color:var(--mut)} .cmp tbody td{text-align:right;white-space:nowrap;padding-left:10px} .cmp .new{font-weight:700;color:var(--blue)} .cmp thead th{font-weight:600;text-align:right;padding-bottom:8px;width:27%} .cmp thead .stk{margin:0 0 6px auto}
 
 /* сотрудники, логины */
 .lgs li{border-top:1px solid var(--line)} .lgs li:first-child{border-top:0} .lrow{display:flex;align-items:center;gap:12px;min-height:66px;padding:6px 4px} .ri{display:grid;place-items:center;width:42px;height:42px;border-radius:14px;background:var(--ice);color:var(--blue);flex:none} .lrow .icb{color:var(--mut)} .lrow .me{color:var(--mut);font-size:15px;padding-right:8px;white-space:nowrap} .lrow.sub{padding-left:22px}
@@ -406,11 +406,11 @@
 .lost{display:grid;place-items:center;min-height:100dvh;padding:24px} .lost .lnk{color:var(--ink);margin-top:6px}
 
 @media (min-width:1000px){.sheet.form{max-height:100dvh} .dm .grp h2{margin-bottom:2px}}
-@media (max-width:1290px) and (min-width:1000px){.desk>main.dm{padding:18px 20px 24px} .ct thead th,.shp thead th{top:-18px} .nf{gap:0 24px} .lcols{column-gap:28px} .hw{grid-template-columns:220px minmax(0,1fr);gap:24px} .big.mil{font-size:42px} .shr .plan{width:158px}}
+@media (max-width:1290px) and (min-width:1000px){.desk>main.dm{padding:18px 20px 24px} .ct thead th,.shp thead th{top:-18px} .nf{gap:0 24px} .nr li{grid-template-columns:20px minmax(0,1.5fr) minmax(0,1fr);gap:4px} .nr input{padding:0 8px;font-size:15px} .lcols{column-gap:28px} .hw{grid-template-columns:220px minmax(0,1fr);gap:24px} .big.mil{font-size:42px} .shr .plan{width:158px}}
 /* крупный шрифт на узком экране */
 @media (max-width:330px){
   .nsum{height:112px;padding:12px 14px;--light:44% 80% at 112% 40%} .nsum .big{font-size:32px;margin:4px 0} .nsum .big.six{font-size:28px} .nsum .stk{right:-52px}
   .me2{--light:34% 80% at 114% 60%} .me2 .stk{right:-58px} .me2:has(.big) .stk{display:none} .me2 .mk{max-width:190px} .me2 h2{font-size:22px} .big.mil{font-size:36px}
   .twin,.opts{grid-template-columns:minmax(0,1fr)} .duo{grid-template-columns:minmax(0,1fr) 104px} .mth{grid-template-columns:repeat(4,1fr)} .mth input{grid-column:1/-1} .seg4{grid-template-columns:1fr 1fr}
-  .nr li{grid-template-columns:20px minmax(0,1.5fr) minmax(0,1fr);gap:4px} .nr input{padding:0 6px;font-size:15px} .strip{flex-wrap:wrap;gap:0 10px;padding-top:10px} .strip span{flex:1 1 70%} .cmp td,.cmp tbody th{font-size:15px}
+  .nr li{grid-template-columns:20px minmax(0,1.5fr) minmax(0,1fr);gap:4px} .nr input{padding:0 6px;font-size:15px} .tp input{padding-right:8px} .strip{flex-wrap:wrap;gap:0 10px;padding-top:10px} .strip span{flex:1 1 70%} .cmp td,.cmp tbody th{font-size:15px}
 }
