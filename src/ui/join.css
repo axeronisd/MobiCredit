@@ -1,0 +1,34 @@
+/* Регистрация, письмо, «Забыли пароль?». Приходит отдельным куском, когда это открыли. */
+.auth{min-height:100vh;min-height:100svh;display:flex;flex-direction:column}
+.auth .cover{--light:50% 84% at 114% 44%;padding:10px 24px 0 14px;flex-basis:240px} .auth .cover .brand{font-size:20px;gap:6px} .auth.su .cover{flex-basis:196px;--light:58% 96% at 100% 40%}
+.auth .lay{top:50px;bottom:34px;margin-block:auto;right:-74px;height:min(calc(100% - 100px),330px)} .auth .lay li{font-size:17px} .auth .lay li i{font-size:15px;margin-right:8px}
+.auth.su .lay{top:14px;margin:0;right:-104px;height:min(calc(100% - 74px),290px)} .auth.su .lay ol{display:none}
+.auth .say{right:24px;bottom:44px;line-height:1.2} .auth .say h1{font-size:30px;font-weight:700;letter-spacing:-.035em;line-height:1.15} .auth .say p{font-size:16px;font-weight:400;letter-spacing:0;color:var(--pale);margin-top:4px;max-width:200px}
+.auth .enter{padding-bottom:14px} .auth .enter h1{font-size:28px;font-weight:700;letter-spacing:-.035em;margin-bottom:12px;line-height:1.15} .enter h1{outline:0}
+.auth.su .enter .btn.gb{margin-top:0}
+.enter .f{margin:0} .enter .f+.f{margin-top:14px} .enter .f input{margin:0}
+.or{display:flex;align-items:center;gap:12px;color:var(--mut);font-size:15px;margin:10px 0 6px} .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.ingo{justify-self:start!important;padding:0;gap:10px;margin:-4px 0 6px!important}
+.rules{display:flex;flex-wrap:wrap;gap:2px 16px;margin:8px 0 10px;color:var(--mut);font-size:15px} .rules li{display:flex;align-items:center;gap:5px} .rules .ic{color:#a9b3cb;stroke-width:2.6} .rules .yes,.rules .yes .ic{color:var(--ok)}
+.agree{color:var(--mut);font-size:14px;line-height:1.35;margin-top:10px;text-align:center} .agree a{padding:9px 0;color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.sub4{display:grid;margin-top:10px} .rules+.sub4{margin-top:0} .sub4 .btn+.btn{margin-top:10px} .sub4 .note{margin:0 0 12px}
+.auth .f+.btn,.auth .f+div+.btn{margin-top:14px} .login .f+.btn,.login .f+div+.btn{margin-top:14px}
+.quiet.one{justify-content:center;gap:8px;align-items:center;margin-top:10px} .quiet.one span{color:var(--mut)} .quiet.one .lnk{color:var(--blue);font-weight:600}
+.adr{display:flex;align-items:center;gap:10px;font-size:20px;line-height:1.25;letter-spacing:-.015em;overflow-wrap:anywhere} .adr b{font-weight:600;min-width:0}
+.tx4{color:var(--mut);margin:8px 0 16px;font-size:16px} .wt{display:flex;align-items:center;gap:10px;font-weight:500;margin:0 0 14px} .wt .spin{border-color:var(--ice2);border-top-color:var(--blue)}
+.enter .hint{color:var(--mut)} .enter>.hint{font-size:14px;line-height:1.35} .auth .enter .hint{margin:10px 0 6px} .auth .f .hint{margin:5px 0 0!important}
+.login .enter h1{line-height:1.15} .login .enter .hint{margin:8px 0} .login .f .hint{margin:5px 0 0}
+.auth .btn.quiet2:disabled,.btn.gb:disabled{color:#5f6985;box-shadow:inset 0 0 0 1.5px var(--line);background:none}
+
+.stp{display:grid;gap:8px} .stp li{display:flex;align-items:center;gap:12px;min-height:44px} .stp i{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:var(--ice);color:var(--blue);font-weight:600;font-size:15px;flex:none} .stp .ic{display:inline;vertical-align:-4px;color:var(--blue)}
+.stp+.sm{margin-top:10px} .stp+.sm+.btn,.give+.sm+.btn{margin-top:14px} .sheet .or{margin:14px 0}
+.big3{margin-right:6px;width:48px;height:48px} .form>.ask+.can{margin-top:16px} .sheet .fg dd{color:var(--ink);white-space:normal}
+
+@media (max-width:330px){
+  .auth .lay{right:-96px;height:min(calc(100% - 100px),210px)} .auth .say h1{font-size:25px} .auth .say p{font-size:15px} .auth.su .lay{right:-96px}
+  .auth .enter{padding-inline:18px} .auth .enter h1{font-size:25px} .quiet .lnk{font-size:15px} .adr{font-size:18px}
+  .auth.su .cover{--light:34% 90% at 116% 40%}
+}
+.enter .hint,.agree,.tx4{text-wrap:pretty}
+/* окна «Почта для входа» */
+.sheet .m4{margin:0 0 14px} .sheet .adr+.m4{margin-top:8px} .sheet .ask.m4{font-size:16px;color:var(--mut)} .sheet .hint.m4{color:var(--mut);font-size:15px} .sheet .give .s4{font-size:18px;overflow-wrap:anywhere} .sheet header .em{font-weight:500;overflow-wrap:anywhere} .sheet .gb{margin-top:0} .g10{margin-top:10px}

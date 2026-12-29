@@ -1,30 +1,23 @@
-@import "tailwindcss";
-
-@theme {
-  --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-}
-
-/* Custom smooth transitions and animations */
-@layer utilities {
-  .subtle-shadow {
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 20px 40px -12px rgba(0, 0, 0, 0.03);
-  }
-  .input-focus {
-    outline: none;
-    border-color: var(--color-slate-400);
-    box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.06);
-  }
-}
-
-/* Prevent auto-zooming on focus in iOS and other mobile browsers */
-@media (max-width: 768px) {
-  input, select, textarea {
-    font-size: 16px !important;
-  }
-}
-
-/* Entrance of cards and dialogs; plain CSS instead of an animation library */
-@keyframes enter {
-  from { opacity: 0; transform: translateY(var(--enter-y, 10px)) scale(var(--enter-scale, 1)); }
+/* Every browser starts from the same place; the look itself is in ui/look.css. In a layer, so any rule there wins. */
+@layer base {
+  *, ::before, ::after, ::backdrop, ::file-selector-button { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
+  html { font-family: Geist, ui-sans-serif, system-ui, sans-serif; line-height: 1.5; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+  h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: inherit; }
+  a { color: inherit; text-decoration: inherit; }
+  b, strong { font-weight: bolder; }
+  small { font-size: 80%; }
+  ol, ul, menu { list-style: none; }
+  img, svg { display: block; vertical-align: middle; }
+  table { border-collapse: collapse; border-color: inherit; text-indent: 0; }
+  summary { display: list-item; }
+  button, input, select, textarea, ::file-selector-button { font: inherit; letter-spacing: inherit; color: inherit; border-radius: 0; background-color: transparent; opacity: 1; }
+  ::placeholder { opacity: 1; }
+  textarea { resize: vertical; }
+  ::-webkit-search-decoration { -webkit-appearance: none; }
+  ::-webkit-datetime-edit { display: inline-flex; padding-block: 0; }
+  ::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+  ::-webkit-date-and-time-value { min-height: 1lh; text-align: inherit; }
+  ::-webkit-inner-spin-button, ::-webkit-outer-spin-button { height: auto; }
+  button, ::file-selector-button { appearance: button; }
+  [hidden] { display: none !important; }
 }

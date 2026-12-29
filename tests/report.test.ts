@@ -1,6 +1,7 @@
 // Run: node tests/report.test.ts  (Node 24 runs TypeScript directly)
 import assert from 'node:assert/strict';
-import { contractStatus, contractsReport, scheduleReport } from '../src/report.ts';
+import { contractsReport, scheduleReport } from '../src/files.ts';
+import { contractStatus } from '../src/report.ts';
 
 const today = new Date(2026, 11, 10, 15, 30); // 10.12.2026, afternoon
 const base = {
@@ -37,6 +38,10 @@ assert.ok(csv.includes('"=""12345678901234"""'), 'ИНН must stay text in Excel
 assert.ok(csv.includes('"=""+996 555 123456, 0700 111222"""'), 'phones must stay text');
 assert.ok(csv.endsWith(';19000;2;01.11.2026;39;Просрочка'));
 
+// The cashier's file has no markup and no price it can be counted from; the other columns stay in place
+const forCashier = contractsReport([c], () => 'shop-a', today, false);
+assert.ok(!/Наценка|Цена телефона/.test(forCashier));
+assert.ok(forCashier.split('\r\n').filter(Boolean).every((line) => line.split(';').length === csv.split('\r\n')[0].split(';').length - 2));
 const evil = contractsReport([{ ...c, lastName: '=HYPERLINK("http://x")' }], () => 'shop-a', today);
 assert.ok(evil.includes(`"'=HYPERLINK(""http://x"")"`), 'a name must not become a formula');
 

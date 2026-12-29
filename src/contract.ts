@@ -5,6 +5,11 @@ const DAY = 24 * 60 * 60 * 1000;
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const som = (n: number) => `${n.toLocaleString('ru-RU')} сом`;
 
+// Anybody with a shop can write to the base past this page. One spoiled contract must not take the whole page of the admin down.
+const okPayments = (list: unknown) => Array.isArray(list) && list.every((p) => typeof p?.date === 'string');
+export const isReadable = (c: ClientInstallment) => typeof (c.phone ?? '') === 'string' && typeof (c.createdAt ?? '') === 'string' && okPayments(c.payments)
+  && Array.isArray(c.paymentLog ?? []) && (c.paymentLog ?? []).every((e) => typeof e?.at === 'string' && (e.before == null || okPayments(e.before.payments)));
+
 // Same day every month; a short month takes its last day, the next one goes back to the original day.
 export function addMonths(from: Date, n: number, day = from.getDate()) {
   const lastDay = new Date(from.getFullYear(), from.getMonth() + n + 1, 0).getDate();
@@ -202,10 +207,44 @@ export function reminderText(c: ClientInstallment, today: Date): string | null {
     .join(' ');
 }
 
-// wa.me needs the number with the country code; Kyrgyz numbers are often written as 0700 123 456.
+// One field may hold several numbers: "0700 123 456, 0555 111 222" or two in a row without a comma.
+export const phonesOf = (phone?: string) => (phone ?? '').split(/[,;/|\n]/).flatMap((part) => {
+  const digits = part.replace(/\D/g, '');
+  if (digits.length <= 15) return part;
+  const many = part.match(/[\s().-]*(?:\+?996[\s().-]*)?0?(?:[\s().-]*\d){9}/g) ?? [];
+  return many.join('').replace(/\D/g, '') === digits ? many : part;
+}).map((p) => p.trim()).filter((p) => /\d/.test(p));
+
+// The full number with the country code, digits only, as wa.me wants it. Shops write it in every way: 0700 123 456,
+// 700 123 456, +996 0700 123 456. Empty when it cannot be a phone number: a link would open somebody else's chat.
 export function waNumber(phone: string) {
-  const d = phone.replace(/\D/g, '');
-  if (d.length === 10 && d.startsWith('0')) return '996' + d.slice(1);
-  if (d.length === 9) return '996' + d;
-  return d;
+  let d = phone.replace(/\D/g, '').replace(/^0+/, '');
+  if (d.length === 13 && d.startsWith('9960')) d = '996' + d.slice(4);
+  if (d.length === 9) d = '996' + d;
+  if (d.length === 11 && d.startsWith('8')) d = '7' + d.slice(1); // 8 916 123 45 67 is how Russia and Kazakhstan write +7
+  return d.startsWith('996') ? (d.length === 12 ? d : '') : d.length >= 11 && d.length <= 15 ? d : '';
 }
+
+const by3 = (d: string) => d.replace(/(\d{3})(?=\d)/g, '$1 ');
+// The only way new numbers are saved: +996 700 123 456
+export const fullPhone = (phone: string) => {
+  const d = waNumber(phone);
+  return !d ? phone.trim() : d.startsWith('996') ? `+996 ${by3(d.slice(3))}` : `+${d}`;
+};
+
+// What stands in the form after the fixed +996: a pasted code and the leading 0 go away by themselves.
+// Another country's number starts with + and stays as it is typed.
+export function typedPhone(raw: string) {
+  const d = raw.replace(/\D/g, '');
+  if (raw.trim().startsWith('+') && !d.startsWith('996')) return '+' + d.slice(0, 15);
+  let own = d.replace(/^0+/, '');
+  if (own.length > 9 || raw.trim().startsWith('+')) own = own.replace(/^996/, '').replace(/^0+/, '');
+  own = own.slice(0, 9);
+  return own === d ? raw : own;
+}
+
+// Search by phone finds the number however it was written down and however it is typed now.
+export const phoneFound = (phone: string | undefined, query: string) => {
+  const d = query.replace(/\D/g, '').replace(/^0+/, '');
+  return d.length >= 3 && /^[\d\s()+.-]+$/.test(query) && phonesOf(phone).some((p) => waNumber(p).includes(d));
+};

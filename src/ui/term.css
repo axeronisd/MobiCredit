@@ -1,0 +1,13 @@
+/* Срок магазина на главной и на месте «Принять платёж» */
+.strip.term{padding-left:12px} .strip.term .stk{width:26px;height:auto;flex:none} .strip.term .lnk{padding:0 8px 0 0}
+.strip.up{margin-bottom:0;border-radius:14px 14px 0 0} .strip.up+.term{border-radius:0 0 14px 14px;box-shadow:0 -1px 0 #c9d9ff}
+/* первая фраза последнего дня стоит одной строкой */
+.ln4{display:block;letter-spacing:-.015em}
+.move.cls4{margin-bottom:12px} .move.cls4 h2{line-height:1.25} .move.cls4 p{text-wrap:pretty} @media (min-width:1000px){.move.cls4{display:flex;align-items:center;gap:28px;padding:16px 20px;margin-bottom:18px} .move.cls4 div{flex:1} .move.cls4 p{margin:4px 0 0} .move.cls4 .btn{flex:none}}
+/* закрытые действия серые, но нажимаются: объясняют, почему закрыты */
+.shut4 :is(#quick_pay,#quick_new,#btn_client_pay,.side #btn_add_client_trigger,#btn_first_contract){background:#e6eaf3;color:#5f6985} .shut4 :is(#quick_pay,#quick_new) .ic{color:#5f6985} .shut4 .tabs .new span{background:#e6eaf3;color:#5f6985} .shut4 .tabs .new{color:var(--mut)}
+.no4 .line{text-align:left;font-size:15px;line-height:1.4} .no4 .line b{display:block;font-weight:600;font-size:17px} .stick.no4 .line{color:var(--mut);margin:0 auto 10px;max-width:608px;text-wrap:pretty} .stick.no4 .line b{color:var(--ink)}
+.pay.no4{justify-items:stretch;margin-bottom:12px} .pay.no4 .line{color:var(--pale);margin-bottom:10px} .pay.no4 .line b{color:#fff} .phone:has(.no4) main{padding-bottom:178px}
+/* строка «Бесплатно навсегда» в «Ещё»: нажимать нечего */
+.ever{display:flex;align-items:center;gap:14px;min-height:64px;padding:8px 4px;line-height:1.3}
+@media (max-width:330px){.strip.term .lnk{padding:0;margin-left:36px} .strip.term .stk{align-self:flex-start;margin-top:4px}}

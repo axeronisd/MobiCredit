@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <title>MobileCredit: демо</title>
+    <meta name="robots" content="noindex" />
+    <meta name="claude:search" content="Проба нового вида сервиса учёта рассрочек на телефоны. Договоры, платежи и касса на выдуманных данных: можно войти магазином, кассиром или администратором и всё понажимать. Синий вид со стопкой слоёв." />
+    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&display=swap" />
+    <script>
+      // Nothing is remembered between visits, and a browser that forbids storage must not break the page.
+      // On the site the demo stands on the same address: without this it would write over the real sign-in and settings, and ask the real server.
+      for (const name of ['localStorage', 'sessionStorage']) { const m = new Map(); Object.defineProperty(window, name, { configurable: true, value: { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) } }); }
+      { const real = window.fetch; window.fetch = (url, init) => (/^\/api\//.test(url) ? Promise.resolve(new Response('', { status: 404 })) : real(url, init)); }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

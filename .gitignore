@@ -1,6 +1,14 @@
 node_modules/
 build/
 dist/
+dist-demo/
+dist-old/
+dist-spare/
+dist-closed/
+changes.txt
+dist-server/
+firebase.site.json
+.firebase/
 coverage/
 .DS_Store
 *.log

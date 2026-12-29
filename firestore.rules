@@ -26,14 +26,21 @@ service cloud.firestore {
         && isNumeric(data.phonePrice)
         && isNumeric(data.markupPercent)
         && isNumeric(data.totalRemaining)
-        && data.payments is list;
+        && data.payments is list && data.payments.size() <= 120
+        && data.phonePrice >= 0 && data.phonePrice < 1000000000
+        && data.totalRemaining >= 0 && data.totalRemaining < 1000000000
+        && data.get('phone', '') is string && data.get('createdAt', '') is string
+        && data.get('paymentLog', []) is list;
     }
 
     // Who is asking: a signed-in Firebase Auth user with a profile users/{uid}.
     // No profile (deleted user) = no access at all.
+    // The owner of a shop that registered itself needs a confirmed email in the pass: somebody could have taken this address
+    // earlier with their own password, and that old pass must not open the shop.
     function hasProfile() {
       return request.auth != null
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && (request.auth.token.email_verified == true || me().role != 'manager' || !me().tenantId.matches('^shop-.*'));
     }
 
     function me() {
@@ -47,6 +54,14 @@ service cloud.firestore {
     // Shop owner (manager) or admin may change data of the shop; staff (viewer) may only read.
     function canWriteTenant(tenantId) {
       return isAdmin() || (hasProfile() && me().role == 'manager' && me().tenantId == tenantId);
+    }
+
+    // Subscription. No tenants document = the shop opened before it and is free forever.
+    // When the time ends new contracts and new payments stop; contracts, history, changes and cancelling stay.
+    function shopIsOpen(tenantId) {
+      return !exists(/databases/$(database)/documents/tenants/$(tenantId))
+        || get(/databases/$(database)/documents/tenants/$(tenantId)).data.plan == 'free'
+        || get(/databases/$(database)/documents/tenants/$(tenantId)).data.openUntil > request.time;
     }
 
     function logBefore() {
@@ -64,6 +79,7 @@ service cloud.firestore {
         && (logBefore().size() == 0 || logAfter()[0:logBefore().size()] == logBefore())
         && !('cancelledAt' in logAfter()[logBefore().size()])
         && logAfter()[logBefore().size()].amount > 0
+        && logAfter()[logBefore().size()].at is string && logAfter()[logBefore().size()].by == me().login
         && logAfter()[logBefore().size()].before.totalRemaining == resource.data.totalRemaining
         && logAfter()[logBefore().size()].before.payments == resource.data.payments
         && logAfter()[logBefore().size()].remainingAfter == request.resource.data.totalRemaining
@@ -77,6 +93,8 @@ service cloud.firestore {
         && logBefore().removeAll(logAfter()).size() == 1
         && !('cancelledAt' in logBefore().removeAll(logAfter())[0])
         && logAfter().removeAll(logBefore())[0].diff(logBefore().removeAll(logAfter())[0]).affectedKeys().hasOnly(['cancelledAt', 'cancelledBy'])
+        && logAfter().removeAll(logBefore())[0].cancelledBy == me().login
+        && request.resource.data.payments == logBefore().removeAll(logAfter())[0].before.payments
         && request.resource.data.totalRemaining == logBefore().removeAll(logAfter())[0].before.totalRemaining;
     }
 
@@ -98,7 +116,8 @@ service cloud.firestore {
         && data.login is string && data.login.size() > 0 && data.login.size() <= 64
         && data.role in ['admin', 'manager', 'viewer', 'cashier']
         && data.tenantId is string && data.tenantId.size() > 0 && data.tenantId.size() <= 128
-        && data.createdAt is string;
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.keys().hasOnly(['id', 'login', 'role', 'tenantId', 'createdAt', 'passwordHash']);
     }
 
     // Users (logins): admin manages everyone, a shop manages only its staff (viewer, cashier).
@@ -113,16 +132,110 @@ service cloud.firestore {
         && (isAdmin() || (resource.data.role in ['viewer', 'cashier'] && canWriteTenant(resource.data.tenantId)));
     }
 
+    // Shops that registered themselves. Created only by the server (server/index.ts); the admin may prolong them by hand.
+    // Its other collections (trials, limits, logins) are closed by the safety net above.
+    match /tenants/{tenantId} {
+      allow read: if hasProfile() && (isAdmin() || me().tenantId == tenantId);
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['plan', 'paidUntil', 'openUntil', 'changedAt', 'changedBy'])
+        && request.resource.data.plan in ['trial', 'paid', 'free']
+        && request.resource.data.paidUntil is timestamp && request.resource.data.openUntil is timestamp
+        && request.resource.data.openUntil >= request.resource.data.paidUntil
+        && request.resource.data.changedAt == request.time && request.resource.data.changedBy == me().login;
+    }
+
+    // Who accepted the terms, when and which edition: {shop}-{day of the edition}. One record per shop and edition.
+    // Written by the server for a new shop and by the owner of an older one; kept as evidence, so nobody changes or deletes it.
+    // `resource == null`: the owner's page asks whether the terms have been accepted yet.
+    match /agreements/{agreementId} {
+      allow read: if isAdmin() || (hasProfile() && me().role == 'manager' && (resource == null || resource.data.tenantId == me().tenantId));
+      allow create: if hasProfile() && me().role == 'manager'
+        && request.resource.data.keys().hasOnly(['tenantId', 'uid', 'login', 'edition', 'at'])
+        && request.resource.data.edition.matches('^\\d{4}-\\d\\d-\\d\\d$')
+        && agreementId == me().tenantId + '-' + request.resource.data.edition
+        && request.resource.data.tenantId == me().tenantId && request.resource.data.uid == request.auth.uid
+        && request.resource.data.login == me().login && request.resource.data.at == request.time;
+    }
+
+    // Payments for the subscription: written by the server, seen by the shop owner and the admin.
+    match /billing/{billId} {
+      allow read: if isAdmin() || (hasProfile() && me().role == 'manager' && resource.data.tenantId == me().tenantId);
+    }
+
+    // Registration: open or not, free days, spare days after a paid term. Changed by the admin without a release.
+    match /settings/signup {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['open', 'trialDays', 'graceDays'])
+        && request.resource.data.open is bool
+        && request.resource.data.trialDays is int && request.resource.data.trialDays >= 0 && request.resource.data.trialDays <= 90
+        && request.resource.data.graceDays is int && request.resource.data.graceDays >= 0 && request.resource.data.graceDays <= 30;
+    }
+
     // Contracts: visible to everyone of the same shop (and admin), changeable by shop owner and admin;
     // the cashier changes only payments.
     match /clients/{clientId} {
       allow read: if isAdmin() || (hasProfile() && resource.data.tenantId == me().tenantId);
+      // The id inside is the id of the document: pages delete and change a contract by it
       allow create: if isValidId(clientId) && isValidClientInstallment(request.resource.data)
-        && canWriteTenant(request.resource.data.tenantId);
+        && request.resource.data.id == clientId && !('paymentLog' in request.resource.data)
+        && canWriteTenant(request.resource.data.tenantId) && shopIsOpen(request.resource.data.tenantId);
       allow update: if isValidId(clientId) && isValidClientInstallment(request.resource.data)
         && ((canWriteTenant(resource.data.tenantId) && keepsHistory()) || isCashierPayment(resource.data.tenantId))
-        && request.resource.data.tenantId == resource.data.tenantId;
+        && request.resource.data.tenantId == resource.data.tenantId && request.resource.data.id == resource.data.id
+        && (logAfter().size() <= logBefore().size() || shopIsOpen(resource.data.tenantId));
       allow delete: if canWriteTenant(resource.data.tenantId);
+    }
+
+    // Reminders and promises of a contract, contacts/{contract id}. Kept apart from the contract, so writing them
+    // never collides with a payment. Whoever takes payments writes them, and only under their own login.
+    function worksWith(tenantId) {
+      return isAdmin() || (hasProfile() && me().role in ['manager', 'cashier'] && me().tenantId == tenantId);
+    }
+
+    function isValidContact(contactId, data) {
+      return data.keys().hasOnly(['id', 'tenantId', 'remindedAt', 'remindedBy', 'promise', 'promiseAt', 'promiseBy'])
+        && data.id == contactId
+        && data.tenantId == get(/databases/$(database)/documents/clients/$(contactId)).data.tenantId
+        && data.get('remindedAt', '') is string && data.get('remindedAt', '').size() <= 40
+        && data.get('promiseAt', '') is string && data.get('promiseAt', '').size() <= 40
+        && data.get('promise', '') is string && data.get('promise', '').matches('^(\\d{2}\\.\\d{2}\\.\\d{4})?$');
+    }
+
+    // Whoever changes a mark signs it with their own login
+    function signsOwn(before, after) {
+      return (after.get('remindedAt', '') == before.get('remindedAt', '') && after.get('remindedBy', '') == before.get('remindedBy', '')
+          || after.get('remindedBy', '') == me().login)
+        && (after.get('promise', '') == before.get('promise', '') && after.get('promiseAt', '') == before.get('promiseAt', '') && after.get('promiseBy', '') == before.get('promiseBy', '')
+          || after.get('promiseBy', '') == me().login);
+    }
+
+    match /contacts/{contactId} {
+      allow read: if isAdmin() || (hasProfile() && resource.data.tenantId == me().tenantId);
+      allow create: if isValidId(contactId) && worksWith(request.resource.data.tenantId)
+        && isValidContact(contactId, request.resource.data) && signsOwn({}, request.resource.data);
+      allow update: if worksWith(resource.data.tenantId) && request.resource.data.tenantId == resource.data.tenantId
+        && isValidContact(contactId, request.resource.data) && signsOwn(resource.data, request.resource.data);
+      // A contract is deleted together with its marks in one write, and most contracts have none
+      allow delete: if hasProfile() && (resource == null || canWriteTenant(resource.data.tenantId));
+    }
+
+    // Ideas and problems people send from the service. The author cannot read them back; only the admin reads.
+    // The id is {uid}-{UTC date}-{0..9}, so one person sends at most ten a day.
+    match /feedback/{feedbackId} {
+      allow read, delete: if isAdmin();
+      allow create: if hasProfile()
+        && feedbackId.matches(request.auth.uid + '-' + string(request.time.year()) + '-' + string(request.time.month()) + '-' + string(request.time.day()) + '-[0-9]')
+        && request.resource.data.keys().hasOnly(['id', 'kind', 'text', 'uid', 'login', 'tenantId', 'at'])
+        && request.resource.data.id == feedbackId
+        && request.resource.data.kind in ['idea', 'problem']
+        && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.login == me().login
+        && request.resource.data.tenantId == me().tenantId
+        && request.resource.data.at.matches('^\\d{4}-\\d\\d-\\d\\dT[0-9:.]{8,12}Z$');
+      allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
+        && request.resource.data.readAt is string && request.resource.data.readAt.size() <= 40;
     }
   }
 }

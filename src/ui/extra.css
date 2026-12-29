@@ -1,0 +1,52 @@
+/* Карточка клиента, аналитика, отчёты, отзывы: грузится отдельно от входа и главной */
+
+/* ---- общее ---- */
+.kv{padding:0 4px} .kv div{padding:10px 0;border-top:1px solid var(--line)} .kv dd{overflow-wrap:anywhere;min-width:0}
+.tels li{display:flex;align-items:center;gap:8px;padding:4px} .tels b{flex:1;font-size:17px;font-weight:600;overflow-wrap:anywhere} .tels .icb{color:var(--blue);background:var(--ice)} .tels li+li{border-top:1px solid var(--line)} .tels{padding-bottom:4px} .tels+.mks{margin-top:10px;margin-bottom:0}
+.slab .tels li,.slab .kv{padding-left:0;padding-right:0} .slab .tels .icb{background:rgba(96,156,255,.26);color:#fff} .slab .kv div,.slab .tels li+li{border-color:rgba(255,255,255,.24)} .slab .kv dt{color:var(--pale)}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);padding:0 4px} .nums div{display:block;padding:0} .nums dt{font-size:15px} .nums dd{text-align:left;font-size:26px;font-weight:700;letter-spacing:-.03em;line-height:1.2}
+.debt{display:flex;justify-content:space-between;align-items:baseline;padding:12px 4px 0;margin:12px 0 26px;border-top:1px solid var(--line);color:var(--mut)} .debt b{color:var(--ink);font-weight:600;font-size:18px}
+.btn.soft{background:var(--ice);color:var(--blue)} .btn.soft:active{background:var(--ice2)} @media (hover:hover){.btn.soft:hover{background:var(--ice2)}}
+.rb{padding:20px 20px 16px;border-radius:var(--r1);margin:6px 0 14px;--light:50% 62% at 108% 62%} .rb .big{margin:8px 0 0} .shr{margin-top:14px} .rb .shr .plan{width:172px} .rsl>.pale.sm{margin-top:auto}
+.nin{margin:8px 4px 0;line-height:1.4}
+
+/* ---- отчёты ---- */
+.files li+li{border-top:1px solid var(--line)} .files button{display:flex;align-items:center;gap:12px;width:calc(100% + 16px);margin:0 -8px;min-height:68px;padding:10px 12px;border-radius:14px;line-height:1.3} .files span{flex:1;min-width:0} .files b{display:block;font-weight:600;font-size:17px} .files small{color:var(--mut)} .files i{color:var(--mut);font-size:15px;white-space:nowrap} .files .ic{color:var(--blue)}
+@media (hover:hover){.files button:hover{background:var(--ice)}} .files button:active{background:var(--ice2)}
+.chk{padding:0 4px} .chk p{color:var(--mut);max-width:62ch} .chk .btn{margin-top:14px} .chk .note{color:#fff;margin:14px 0 0} .chk .res{display:flex;gap:10px;margin-top:14px;color:var(--ink);font-weight:500} .res .ok{margin-top:1px}
+
+/* ---- карточка клиента ---- */
+.cl .lpl{display:inline-block;margin-top:10px;padding:5px 11px;border-radius:9px;background:#fff;color:var(--red);font-weight:600;font-size:15px;line-height:1.3}
+.contract.cl.blue{--light:84% 27% at 54% 63%} .contract.cl.blue:has(li:only-child){--light:58% 62% at 98% 70%}
+.tws{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:10px;margin-top:22px;align-items:end} .tws li{display:grid;gap:8px;justify-items:center;text-align:center;min-width:0} .tws li>span:last-child{line-height:1.25;font-size:15px;min-width:0} .tws:not(:has(li:only-child)){grid-template-rows:auto auto;row-gap:0} .tws li:not(:only-child){grid-row:span 2;grid-template-rows:subgrid;row-gap:8px} .tws li:not(:only-child)>:first-child{align-self:end} .tws li:not(:only-child)>span:last-child{align-self:start} .tws b{font-weight:600;display:block;overflow-wrap:anywhere} .tws small{color:var(--pale)}
+.tws li:only-child{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:flex-end;text-align:left;gap:12px} .tws:has(li:only-child){margin-top:-14px} .tws li:only-child .stk{margin-right:-6px} .tws li:only-child>span:last-child{font-size:16px;padding-bottom:4px}
+.lpl{position:relative;z-index:1} .clp main{padding-bottom:130px} .clp:not(:has(.stick)) main{padding-bottom:32px} .clp .contract{margin-bottom:22px} .clp .kv{border-top:0}
+.duo2{display:grid;grid-template-columns:1.35fr 1fr;gap:8px;max-width:608px;margin:0 auto} .duo2 .btn{font-size:17px;padding:0 10px;margin:0} .duo2 .btn:only-child{grid-column:1/-1}
+.tks{display:flex;align-items:flex-end;gap:3px;padding:0 4px;margin:2px 0 8px} .tkn{padding:0 4px;margin-bottom:12px} .clw .tkn{padding:0} .tks i{flex:0 1 14px;border-radius:3px;background:var(--blue)} .tks .sl1{background:#5a9dff} .tks .no{background:var(--red)}
+.hb{grid-template-columns:auto 1fr;gap:0 28px} .hb dd{font-size:22px;white-space:nowrap} .hb small{color:var(--mut);font-weight:400;letter-spacing:0}
+.clw{--light:84% 112px at 54% 312px} .clw:not(:has(.lpl)){--light:84% 98px at 54% 282px} .clw:has(.tws li:only-child){--light:58% 190px at 98% 320px} .clw .row .red{color:#fff;font-weight:600} .clw .bk{padding:0;margin:-12px 0 6px -4px;gap:4px} .slab.clw .contract .big{font-size:48px} .clw .old{margin-top:20px} .clw .row{color:#fff;width:calc(100% + 16px);margin:0 -8px} .clw .row small{color:var(--pale)} .clw .old li+li{border-top:1px solid rgba(255,255,255,.24)} .clw .pay{gap:8px;margin-bottom:4px}
+@media (hover:hover){.clw .row:hover{background:rgba(255,255,255,.12)}} .clw .row:active{background:rgba(255,255,255,.2)}
+.clw .tks i{background:#fff} .clw .tks .sl1{background:#8cc0ff} .clw .tks .no{background:#ff7a72} .clw .tks,.clw .nums{padding-inline:0} .clw .nums{margin-bottom:16px} .clw .old .mut,.clw .nums dt,.clw .hb small{color:var(--pale)} .clw .nin{margin-inline:0}
+.wh1 .row .stk{align-self:center} .form .wh1{margin-bottom:0}
+
+/* ---- аналитика ---- */
+.anp .chips{margin-top:2px} .per{margin:8px 4px 10px;font-size:15px} .anp .rb{margin-top:0}
+.gt{padding:0 4px;font-size:42px} .gt i{color:var(--mut)!important} .vs{text-wrap:pretty;padding:0 4px;margin-top:4px;max-width:52ch} .anp .mon{margin-bottom:26px} .anp .mon .bars{height:176px} .anp .goal{padding:0 4px}
+.an.few>span{padding:0 5px} .an.fine>span{padding:0 .5px} .an em{white-space:nowrap}
+.wh li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:baseline;padding:9px 4px} .grp .wh li+li{border-top:0} .wh span{overflow-wrap:anywhere;min-width:0} .wh b{font-weight:600;font-size:17px} .wh i{grid-column:1/-1;height:8px;border-radius:4px;background:linear-gradient(var(--blue),var(--blue)) 0 0/var(--v) 100% no-repeat var(--ice2)}
+.anp .debt{margin-bottom:4px} .anp>main>.btn.soft{margin-top:4px}
+.abar{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;margin-bottom:16px} .abar .chips{margin:0 0 0 -3px!important} .dm .mon.tall{padding-left:58px;margin-bottom:28px} .dm .mon.tall>:not(.bars){margin-left:-58px} .dm .mon .lab{color:var(--mut)} .dm .gt{font-size:54px;padding:0;margin-top:2px} .dm .vs{padding:0} .dm .mon.tall .bars{height:250px;margin-top:10px}
+.acol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px} .dm .nums{gap:36px;grid-template-columns:repeat(3,auto);justify-content:start} .dm .debt{max-width:480px;margin-bottom:8px} .and .goal,.and .grp header,.and .nums,.and .debt,.and .wh li{padding-inline:0}
+.grp .goal .track{margin-top:36px}
+
+/* ---- отзывы ---- */
+.mc textarea{display:block;width:100%;min-height:168px;padding:14px 16px;border:1.5px solid var(--edge);border-radius:var(--r2);background:#fff;font:inherit;font-size:17px;line-height:1.45;color:inherit;resize:vertical} .mc textarea:focus{outline:3px solid var(--blue);outline-offset:-1px;border-color:transparent} .mc textarea::placeholder{color:#5f6985;opacity:1}
+.ty{text-align:center;padding:14px 0 2px} .ty .ok{width:64px;height:64px} .ty .ok .ic{width:30px;height:30px} .ty h2{font-size:26px;font-weight:700;letter-spacing:-.03em;line-height:1.15;margin:16px auto 8px;max-width:15em;outline:0!important} .ty p{color:var(--mut);font-size:17px;margin-bottom:22px}
+.fbs li{padding:14px 4px 8px} .fh{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 10px;line-height:1.3} .fh b{font-weight:600;font-size:17px} .fh span{color:var(--mut);font-size:15px} .fh time{color:var(--mut);font-size:15px;margin-left:auto} .phone .fh span{order:3;flex-basis:100%} .ft{margin:4px 0 6px;line-height:1.45;max-width:66ch;overflow-wrap:anywhere;white-space:pre-line} .fbs .read b{font-weight:500;color:var(--mut)} .fbs .la .lnk{padding:0;font-weight:600}
+
+@media (min-width:1000px){.dm .files{max-width:820px} .chk{padding:0 0 0 4px}}
+@media (max-width:1290px) and (min-width:1000px){.slab.clw .btn.line{font-size:16px;padding:0 8px} .slab.clw .contract h2{font-size:24px} .slab.clw .contract .big{font-size:42px} .acol{gap:0 24px} .dm .gt{font-size:46px} .dm .mon.tall .bars{height:220px}}
+@media (max-width:330px){
+  .nums{grid-template-columns:repeat(3,auto);justify-content:space-between} .nums dt{font-size:14px;letter-spacing:-.02em} .nums dd{font-size:22px} .files i{display:none} .rb .big{font-size:42px} .rb .big.mil{font-size:34px} .rb .shr .plan{width:134px}
+  .duo2 .btn{font-size:15px;gap:6px;padding:0 6px} .gt{font-size:34px} .tws{gap:6px} .tws li>span:last-child,.tws small{font-size:14px} .hb{gap:0 16px} .hb dd{font-size:19px;white-space:normal} .fh time{margin-left:0;flex-basis:100%} .cl .big{font-size:38px!important} .contract.cl .big i{display:inline}
+}
