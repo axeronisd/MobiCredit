@@ -166,7 +166,7 @@ export interface ContractProps {
   onMenu: () => void;
   onBack: () => void;
 }
-const payLabel = (c: ClientInstallment, today: Date) => `Принять ${contractStatus(c, today).overdueCount > 1 ? 'просрочку ' : ''}${som(owedNow(c, today))} сом`;
+const payLabel = (c: ClientInstallment, today: Date, late = '') => `Принять ${contractStatus(c, today).overdueCount ? late : ''}${som(owedNow(c, today))} сом`;
 // What the sum on the button is made of; for today's payment the schedule above already says it
 function PayLine({ c, today }: { c: ClientInstallment; today: Date }) {
   const s = contractStatus(c, today), next = s.next && parseDot(s.next.date);
@@ -195,7 +195,7 @@ export function ContractPhone(p: ContractProps) {
         <section className="grp"><header><h2>История</h2>{log > 0 && <span>{pays(log)}</span>}</header><History key={c.id} c={c} today={today} canPay={p.canPay} onUndo={p.onUndo} /></section>
         <section className="grp"><header><h2>Данные</h2></header><Details c={c} markup={p.markup} shop={p.shop} /></section>
       </main>
-      {p.canPay && c.totalRemaining > 0 && <div className="stick"><PayLine c={c} today={today} /><button type="button" className="btn xl" id="btn_take_payment" onClick={p.onPay}>{payLabel(c, today)}</button></div>}
+      {p.canPay && c.totalRemaining > 0 && <div className="stick"><PayLine c={c} today={today} /><button type="button" className="btn xl" id="btn_take_payment" onClick={p.onPay}>{payLabel(c, today, 'просрочку ')}</button></div>}
     </div>
   );
 }
