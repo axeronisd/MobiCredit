@@ -20,7 +20,7 @@ const PACK: Record<LayerState, (n: number) => string> = {
 // `fresh`: the contract is only being written, no month stands out yet.
 export function Plan({ c, today, fresh }: { c: ClientInstallment; today: Date; fresh?: boolean }) {
   const [opened, setOpened] = useState<ReadonlySet<LayerState>>(new Set());
-  const list = useMemo(() => layersOf(c, today).map((x) => (fresh && x.state === 'due' ? { ...x, state: 'wait' as const } : x)), [c, today.toDateString()]);
+  const list = useMemo(() => layersOf(c, today).map((x) => (fresh && x.state !== 'late' ? { ...x, state: 'wait' as const } : x)), [c, today.toDateString()]);
   const rows = foldRows(list, opened);
   const n = list.length, some = opened.size > 0;
   const { d, at, pitch } = useMemo(() => {

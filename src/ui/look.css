@@ -245,7 +245,7 @@
   .quick{grid-auto-flow:row;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;margin:8px 0 14px} .quick button{flex-direction:row;justify-content:flex-start;height:46px;border-radius:16px;padding:0 6px 0 10px;text-align:left;line-height:1.1;gap:7px;letter-spacing:-.03em} .quick .ic{width:22px;height:22px}
   .grp header{display:grid;grid-template-columns:1fr auto;gap:0 8px} .grp header .tot{grid-area:1/2} .who b{font-size:16px}
   .contract.blue{--light:30% 26% at 118% 52%} .cover .brand{font-size:23px} .cover .stk{top:64px;right:-30px;height:calc(100% - 200px)} .cover{--light:62% 56% at 104% 42%}
-  .contract .big i{display:block;margin-top:8px} .acts{grid-auto-flow:row} .acts>*{flex-direction:row;min-height:52px} .tabs{padding-inline:0} .tabs button{letter-spacing:-.03em}
+  .contract .big i{display:block;margin-top:8px} .acts{grid-auto-flow:row} .acts>*{flex-direction:row;min-height:52px} .tabs{padding-inline:0} .tabs button{letter-spacing:-.03em} .tabs:has(#tab_shops) button{font-size:12px}
   .sheet header{flex-wrap:wrap} .fin h1{font-size:30px}
 }
 /* ================= второй круг владельца ================= */
@@ -413,5 +413,5 @@
   .nsum{height:112px;padding:12px 14px;--light:44% 80% at 112% 40%} .nsum .big{font-size:32px;margin:4px 0} .nsum .big.six{font-size:28px} .nsum .stk{right:-52px}
   .me2{--light:34% 80% at 114% 60%} .me2 .stk{right:-58px} .me2:has(.big) .stk{display:none} .me2 .mk{max-width:190px} .me2 h2{font-size:22px} .big.mil{font-size:36px}
   .twin,.opts{grid-template-columns:minmax(0,1fr)} .duo{grid-template-columns:minmax(0,1fr) 104px} .mth{grid-template-columns:repeat(4,1fr)} .mth input{grid-column:1/-1} .seg4{grid-template-columns:1fr 1fr}
-  .nr li{grid-template-columns:20px minmax(0,1.5fr) minmax(0,1fr);gap:4px} .nr input{padding:0 6px;font-size:15px} .strip{flex-wrap:wrap} .cmp td,.cmp tbody th{font-size:15px}
+  .nr li{grid-template-columns:20px minmax(0,1.5fr) minmax(0,1fr);gap:4px} .nr input{padding:0 6px;font-size:15px} .strip{flex-wrap:wrap;gap:0 10px;padding-top:10px} .strip span{flex:1 1 70%} .cmp td,.cmp tbody th{font-size:15px}
 }

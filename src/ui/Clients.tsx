@@ -64,7 +64,7 @@ function Chips({ tab, counts, onTab }: ClientsProps) {
 }
 
 const OrderButton = ({ sort, period, onOrder }: ClientsProps) => (
-  <button type="button" className="lnk srt" id="select_sort" onClick={onOrder}><Ic n="sort" s={20} /><span>{SORT_LABEL[sort]}{period.type !== 'all' && `, ${periodText(period)}`}</span></button>
+  <button type="button" className="lnk srt" id="select_sort" onClick={onOrder}><Ic n="sort" s={20} /><span>{SORT_LABEL[sort]}{period.type !== 'all' && periodText(period) && `, ${periodText(period)}`}</span></button>
 );
 
 function Nobody({ term, tab, period, onReset }: ClientsProps) {
