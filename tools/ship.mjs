@@ -12,6 +12,7 @@ process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const address = read('site.json'), { projectId } = read('firebase-applet-config.json');
 const flags = process.argv.slice(2), go = flags.includes('--go'), spare = flags.includes('--spare'), file = flags.find((f) => !f.startsWith('--'));
+process.env.FUNCTIONS_DISCOVERY_TIMEOUT ??= '60'; // a slow disk: the first start of the server's code took more than the usual 10 s
 const run = (command, env) => execSync(command, { stdio: 'inherit', env: { ...process.env, VITE_EMULATORS: '', ...env } }); // a leftover of a local check must not send the live site to this computer
 const stop = (why) => { console.error(`\nОстановлено: ${why}`); process.exit(1); };
 
