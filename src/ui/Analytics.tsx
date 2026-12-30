@@ -1,18 +1,45 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ClientInstallment } from '../types';
-import { countsOf, marginOf, moneyOf, shares, type Money } from '../analytics';
+import { contractStatus, contractTotal } from '../report';
+import { dueWithin } from '../contract';
+import { sumOf, takenInMonth } from '../plan';
+import { aheadOf, countsOf, marginOf, moneyOf, shares, type Money } from '../analytics';
 import { wholeTime, type Period } from '../period';
 import { Chart, type Col } from './Cash';
 import { Page, WidePage } from './Shell';
 import { Files, type ReportsProps } from './Reports';
 import { WholeCard, WholeSlab } from './Shares';
 import { PeriodSheet, periodText } from './Period';
-import { Bare, Ic, Sheet, SheetHead } from './parts';
-import { daysWord, longDate, MONTH, MONTH_IN, NB, shortDate, som, spanText, WD } from './words';
+import type { StatusTab } from './Clients';
+import { tower } from '../stack';
+import { Bare, Ic, Mark, Notes, Sheet, SheetHead, StackView } from './parts';
+import { daysWord, longDate, MONTH, MONTH_IN, NB, pays, people, shortDate, som, spanText, WD, WEEKDAY } from './words';
 
 export interface AnalyticsProps extends Omit<ReportsProps, 'cashier' | 'onCheck'> {
   signedOn: (c: ClientInstallment) => Date;
   shopOf?: (c: ClientInstallment) => string; // the admin before he has entered one of the shops
+  wait?: React.ReactNode; // the first screen does not wait for the part of the page that makes files
+  first?: { title: string; onFind: () => void; onShow: (t: StatusTab) => void; onCash: () => void; onPay?: () => void; onRemind: () => void }; // the first screen of a shop
+}
+
+// Four sums of the day, each opens its list. They never depend on the chosen period
+function Day({ clients, today, onShow, onCash }: { clients: ClientInstallment[]; today: Date } & Omit<NonNullable<AnalyticsProps['first']>, 'title' | 'onFind' | 'onPay' | 'onRemind'>) {
+  const day = useMemo(() => {
+    const add = (of: (c: ClientInstallment) => { count: number; sum: number }) => clients.map(of).filter((x) => x.count).reduce((s, x) => ({ n: s.n + 1, sum: s.sum + x.sum }), { n: 0, sum: 0 });
+    return {
+      today: add((c) => dueWithin(c, today, 1)), week: add((c) => dueWithin(c, today, 7)), month: takenInMonth(clients, today),
+      overdue: add((c) => { const s = contractStatus(c, today); return { count: s.overdueCount, sum: s.overdueSum }; }),
+    };
+  }, [clients, today.toDateString()]);
+  const tile = (k: 'today' | 'week' | 'overdue', name: string) => (
+    <button type="button" id={`tile_${k}`} className={k === 'overdue' && day.overdue.n ? 'late' : ''} onClick={() => onShow(k)}><span>{name}</span><b>{people(day[k].n)}</b><small>{som(day[k].sum)} сом</small></button>
+  );
+  return (
+    <div className="tiles" role="group" aria-label="Сегодня и ближайшие дни">
+      {tile('overdue', 'Просрочка')}{tile('today', 'Платят сегодня')}{tile('week', 'За 7 дней платят')}
+      <button type="button" id="tile_month" onClick={onCash}><span>Принято в {MONTH_IN[today.getMonth()]}</span><b>{som(sumOf(day.month))}</b><small>сом, {pays(day.month.length)}</small></button>
+    </div>
+  );
 }
 
 const CHIPS: Record<Period['type'], string> = { week: 'Неделя', month: 'Месяц', year: 'Год', all: 'Всё время', custom: 'Свои даты' };
@@ -71,10 +98,11 @@ function Plan({ m }: { m: Money }) {
 }
 
 export function Analytics(p: AnalyticsProps) {
-  const { clients, book, range, period, today, wide, shopOf } = p, day = today.toDateString();
+  const { clients, book, range, period, today, wide, shopOf, first } = p, day = today.toDateString();
   const [open, setOpen] = useState<'period' | 'files' | null>(null);
   const m = useMemo(() => moneyOf(clients, range, today, p.signedOn), [clients, range, day]);
   const who = useMemo(() => shares(m.taken, (t) => (shopOf ? shopOf(t.c) : t.e.by || 'без логина')), [m, shopOf]);
+  const ahead = useMemo(() => aheadOf(clients, today), [clients, day]);
   const margin = useMemo(() => marginOf(book), [book]), n = countsOf(book), whole = wholeTime(period);
   const empty = !m.got && !n.all && !m.late && !m.today, span = spanText({ from: range.from ?? m.from, to: range.to ?? m.to }, today);
   const pick = (type: Period['type']) => { p.onPeriod({ ...period, type }); if (type === 'custom') setOpen('period'); };
@@ -89,8 +117,8 @@ export function Analytics(p: AnalyticsProps) {
     </div>
   );
   const profit = {
-    label: 'Наценка', note: `по ${n.all}${NB}${n.all % 10 === 1 && n.all % 100 !== 11 ? 'договору' : 'договорам'} за ${whole ? 'всё' : 'это'} время`, total: margin.total, lit: margin.total ? margin.earned / margin.total : 0,
-    parts: [{ name: 'Заработано', value: margin.earned, state: margin.earned ? 'paid' as const : 'wait' as const }, { name: 'Ждём', value: margin.expected, state: 'wait' as const }],
+    label: 'Общая маржа (наценка)', note: `по ${n.all}${NB}${n.all % 10 === 1 && n.all % 100 !== 11 ? 'договору' : 'договорам'} за ${whole ? 'всё' : 'это'} время`, total: margin.total, lit: margin.total ? margin.earned / margin.total : 0,
+    parts: [{ name: 'Уже заработано', value: margin.earned, state: margin.earned ? 'paid' as const : 'wait' as const }, { name: 'Ожидается', value: margin.expected, state: 'wait' as const }],
   };
   const most = Math.max(1, who[0]?.[1] ?? 0);
   const byWhom = (
@@ -111,19 +139,71 @@ export function Analytics(p: AnalyticsProps) {
     </section>
   );
   const excel = (cls: string) => <button type="button" className={cls} id="btn_files" onClick={() => setOpen('files')}><Ic n="file" s={22} /><span>Скачать для Excel</span></button>;
-  const taken = { m, period, today, wide };
+  const taken = { m, period, today, wide }, day4 = first && <Day clients={clients} today={today} {...first} />;
+  const hands = first && (
+    <div className="acts hands">
+      {first.onPay && <button type="button" id="quick_pay" className="main" onClick={first.onPay}><Ic n="take" s={22} /><span>Принять платёж</span></button>}
+      <button type="button" id="quick_remind" onClick={first.onRemind}><Ic n="bell" s={22} /><span>Напомнить</span></button>
+    </div>
+  );
+  // The main card: how much is still owed, and how many contracts stand behind it. The lit part of the phone is what these contracts have paid
+  const given = book.reduce((s, c) => s + contractTotal(c), 0), lit = given ? 1 - n.left / given : 0;
+  const owed = (
+    <section className="blue owe" id="contracts_facts" style={{ '--lit': lit.toFixed(2) } as React.CSSProperties} aria-label="Договоры">
+      <p className="lab">Остаток долга</p>
+      <p className={n.left >= 1e6 ? 'big mil' : 'big'}>{som(n.left)}<i> сом</i></p>
+      {!whole && <p className="pale">по договорам {span}</p>}
+      <StackView d={tower([[{ state: 'paid', h: 5 + lit * 34 }], [{ state: 'wait', h: 5 + (1 - lit) * 34 }]], { W: 46, span: 62 }).d} />
+      <dl className="trio"><div><dt>Договоров</dt><dd>{n.all}</dd></div><div><dt>Активных</dt><dd>{n.open}</dd></div><div><dt>Закрытых</dt><dd>{n.closed}</dd></div></dl>
+    </section>
+  );
+  const counts = (
+    <div className="tiles cnts" id="contracts_facts" role="group" aria-label={whole ? 'Все договоры' : 'Договоры за это время'}>
+      <p><span>Договоров</span><b>{n.all}</b></p><p><span>Активных</span><b>{n.open}</b></p><p><span>Остаток долга</span><b>{som(n.left)}<i> сом</i></b></p><p><span>Закрытых</span><b>{n.closed}</b></p>
+    </div>
+  );
+  const coming = ahead.length > 0 && (
+    <section className="grp" id="ahead">
+      <header><h2>Сколько ещё придёт</h2><span className="tot">по графику</span></header>
+      <ul className="wh">{ahead.map((x, i) => (
+        <li key={i}><span>{!x.month ? 'Позже' : i ? MONTH[x.month.getMonth()] : `До ${longDate(new Date(x.month.getFullYear(), x.month.getMonth() + 1, 0))}`}</span><b>{som(x.sum)}</b>{x.month && <i style={{ '--v': `${((x.sum / Math.max(1, ...ahead.map((y) => (y.month ? y.sum : 0)))) * 100).toFixed(1)}%` } as React.CSSProperties} />}</li>
+      ))}</ul>
+    </section>
+  );
+  const earned = margin.total ? Math.round((margin.earned / margin.total) * 100) : 0;
+  const markup = (
+    <section className="earn" id="margin" aria-label="Наценка">
+      <h2>Уже заработано</h2>
+      <p className="big">{som(margin.earned)}<i> сом</i></p>
+      <div className="track" style={{ '--v': `${earned}%` } as React.CSSProperties}><span /></div>
+      <dl><div><dt>Общая маржа (наценка)</dt><dd>{som(margin.total)}</dd></div><div><dt>Ожидается заработать</dt><dd>{som(margin.expected)}</dd></div></dl>
+    </section>
+  );
   return (
     <>
       {wide ? (
         <>
-          <WidePage title="Аналитика" id="analytics_view" right={!empty && excel('lnk srt')}>
+          <WidePage title={first ? first.title : 'Аналитика'} id="analytics_view" right={!empty && excel('lnk srt')}>
             <div className="and">
               <div className="abar">{chips}<p className="mut">{span}</p></div>
-              {empty ? none : <><Taken {...taken} /><div className="acol"><section className="grp"><header><h2>План и факт</h2></header><Plan m={m} /></section>{byWhom}</div>{signed}</>}
+              {day4}{empty ? none : <>{first && counts}<Taken {...taken} /><div className="acol"><section className="grp"><header><h2>План и факт</h2></header><Plan m={m} /></section>{byWhom}</div>{first ? coming : signed}</>}
             </div>
           </WidePage>
           {!empty && <WholeSlab {...profit} foot="Заработано считается по внесённым платежам, закрытый договор даёт всю наценку." />}
         </>
+      ) : first ? (
+        <div className="mc phone anp" id="analytics_view">
+          <header className="top">
+            <Mark s={32} /><p><b>{first.title}</b><small>{WEEKDAY[today.getDay()]}, {longDate(today)}</small></p>
+            <button type="button" className="icb" id="btn_find" onClick={first.onFind} aria-label="Найти клиента"><Ic n="search" /></button>
+          </header>
+          <main>
+            <Notes />
+            <h1 className="sr">Аналитика</h1>
+            {chips}
+            {empty ? <>{none}{day4}{hands}</> : <>{owed}{day4}{hands}{n.all > 0 && markup}<Taken {...taken}><Plan m={m} /></Taken>{coming}{byWhom}{excel('btn soft xl')}</>}
+          </main>
+        </div>
       ) : (
         <Page title="Аналитика" id="analytics_view" cls="anp" onBack={p.onBack}>
           {chips}
@@ -132,7 +212,7 @@ export function Analytics(p: AnalyticsProps) {
         </Page>
       )}
       {open === 'period' && <PeriodSheet period={period} count={n.all} onPeriod={p.onPeriod} onClose={() => setOpen(null)} />}
-      {open === 'files' && <Sheet label="Скачать для Excel" className="form" onClose={() => setOpen(null)}><SheetHead title="Скачать для Excel" sub={periodText(period)} onClose={() => setOpen(null)} /><Files {...p} /></Sheet>}
+      {open === 'files' && <Sheet label="Скачать для Excel" className="form" onClose={() => setOpen(null)}><SheetHead title="Скачать для Excel" sub={periodText(period)} onClose={() => setOpen(null)} />{p.wait || <Files {...p} />}</Sheet>}
     </>
   );
 }

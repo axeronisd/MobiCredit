@@ -27,18 +27,20 @@ export const toCsv = (rows: Cell[][]) => '﻿' + rows.map((r) => r.map(cell).joi
 export function contractsReport(clients: ClientInstallment[], shopName: ShopName, today: Date, earnings = true) {
   const head = [
     '№', 'Магазин', 'Дата договора', 'Фамилия', 'Имя', 'ИНН / паспорт', 'Телефоны', 'Модель телефона', 'IMEI',
-    ...(earnings ? ['Цена телефона, сом', 'Наценка, %'] : []), 'Сумма договора, сом', 'Оплачено, сом', 'Остаток, сом', 'Срок, мес',
+    ...(earnings ? ['Цена телефона, сом', 'Наценка, %'] : []), 'Начальный взнос, сом', 'Сумма договора, сом', 'Оплачено, сом', 'Остаток, сом', 'Срок, мес',
     'Платежей оплачено', 'Ближайший платёж, дата', 'Ближайший платёж, сом', 'Просрочено, сом',
     'Просроченных платежей', 'Первая просрочка, дата', 'Дней просрочки', 'Статус',
+    'Адрес', 'Место работы', 'Поручитель', 'Телефон поручителя', 'Доп. номера',
   ];
   const rows = clients.map((c, i) => {
     const s = contractStatus(c, today);
     return [
       i + 1, shopName(c.tenantId), c.createdAt ? fmt(new Date(c.createdAt)) : '', c.lastName, c.firstName,
       asText(c.inn), asText(c.phone), c.phoneModel, asText(c.imei),
-      ...(earnings ? [c.phonePrice, c.markupPercent] : []), s.total, s.paid, c.totalRemaining, c.payments.length,
+      ...(earnings ? [c.phonePrice + (c.down ?? 0), c.markupPercent] : []), c.down ?? '', s.total, s.paid, c.totalRemaining, c.payments.length,
       c.payments.filter((p) => p.status === 'paid').length, s.next?.date ?? '', s.next?.amount ?? '',
       s.overdueSum, s.overdueCount, s.firstOverdue ? fmt(s.firstOverdue) : '', s.daysOverdue, s.status,
+      c.address, c.job, c.guarantor?.name, c.guarantor?.phone && asText(c.guarantor.phone), c.kin && asText(c.kin.map((k) => `${k.who} ${k.phone}`).join(', ')),
     ];
   });
   return toCsv([head, ...rows]);

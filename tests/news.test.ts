@@ -1,7 +1,7 @@
 // Run: node tests/news.test.ts  Who is greeted after the release, and whose page is an old one
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { windowFor } from '../src/news.ts';
+import { linesOpen, windowFor } from '../src/news.ts';
 import { oldPages } from '../src/plan.ts';
 
 const release = '2027-01-31', on = (d: string) => Date.parse(`${d}T09:00:00+06:00`);
@@ -23,6 +23,11 @@ assert.equal(ask({ now: on('2027-04-10') }), 'terms'); // the news are old, the 
 assert.equal(ask({ now: on('2027-04-10'), agreed: undefined }, { role: 'viewer' }), null);
 assert.equal(ask({}, { createdAt: '01.02.2027' }), 'terms'); // a shop the admin made after the release has no news to read
 assert.equal(ask({ ownTerm: true, agreed: {} }), null); // registered itself, accepted while doing it
+
+// The new lines of a contract: only for a shop that has accepted the edition which speaks about them
+const open = (o: object) => linesOpen({ edition: '2027-01-31', release: '2026-12-30', agreed: null, ...o });
+assert.deepEqual([open({}), open({ agreed: undefined }), open({ agreed: false }), open({ agreed: { login: 'shop' } })], [false, false, false, true]);
+assert.deepEqual([open({ edition: '2026-12-30', agreed: { login: 'shop' } }), open({ edition: '' })], [false, true]);
 
 const now = new Date('2026-12-30T12:00:00Z'), paid = (id: string, at: string, by = 'kassir1') => ({ id, at, by, amount: 1 });
 const pages = (...log: object[]) => oldPages([{ paymentLog: log }, {}] as never, now).map((x) => x.by);

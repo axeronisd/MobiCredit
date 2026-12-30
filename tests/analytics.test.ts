@@ -1,6 +1,6 @@
 // Run: node tests/analytics.test.ts  Periods, money of a period, the markup and the files of the same period
 import assert from 'node:assert/strict';
-import { countsOf, marginOf, moneyOf, shares, writtenIn } from '../src/analytics.ts';
+import { aheadOf, countsOf, marginOf, moneyOf, shares, writtenIn } from '../src/analytics.ts';
 import { applyPayment, undoPayment } from '../src/contract.ts';
 import { inRange, rangeOf, wholeTime, type Period } from '../src/period.ts';
 import { paymentsReport } from '../src/files.ts';
@@ -67,6 +67,10 @@ for (const p of [per('week'), per('month'), per('year'), per('all'), per('custom
 }
 const profit = marginOf([make('k', ['01.10.2026'], { phonePrice: 1000, markupPercent: 15, totalRemaining: 0 }), { ...old, phonePrice: 174, markupPercent: 15 }]);
 assert.deepEqual(profit, { total: 176, earned: 163, expected: 13 });
+// Late and paid money is not «ahead», today's is; empty months at the end are cut, a closed contract brings nothing
+assert.deepEqual(aheadOf([c, make('z', ['31.12.2026'], { totalRemaining: 0 })], now).map((x) => [x.month!.getMonth(), x.sum]), [[11, 200], [0, 100]]);
+assert.deepEqual(aheadOf([make('long', ['30.12.2026', '30.05.2027', '30.06.2027', '30.06.2028'])], now).map((x) => [x.month?.getMonth(), x.sum]), [[11, 100], [0, 0], [1, 0], [2, 0], [3, 0], [4, 100], [undefined, 200]]);
+assert.deepEqual(aheadOf([], now), []);
 assert.deepEqual(countsOf([old, make('k', ['01.10.2026'], { totalRemaining: 0 })]), { all: 2, open: 1, closed: 1, left: 100 });
 
 console.log('analytics: all checks passed');

@@ -30,7 +30,26 @@ service cloud.firestore {
         && data.phonePrice >= 0 && data.phonePrice < 1000000000
         && data.totalRemaining >= 0 && data.totalRemaining < 1000000000
         && data.get('phone', '') is string && data.get('createdAt', '') is string
-        && data.get('paymentLog', []) is list;
+        && data.get('paymentLog', []) is list
+        && hasValidPaper(data);
+    }
+
+    // The lines of the paper contract. Older contracts have none of them, and none is required.
+    function hasValidPaper(data) {
+      return isNumeric(data.get('down', 0)) && data.get('down', 0) >= 0 && data.get('down', 0) < 1000000000
+        && isLine(data.get('address', '')) && isLine(data.get('job', ''))
+        && data.get('guarantor', {}) is map && data.get('guarantor', {}).keys().hasOnly(['name', 'phone'])
+        && (!('guarantor' in data) || isLine(data.guarantor.name) && isLine(data.guarantor.get('phone', '')))
+        && data.get('kin', []) is list && data.get('kin', []).size() <= 2
+        && (data.get('kin', []).size() < 1 || isKin(data.kin[0])) && (data.get('kin', []).size() < 2 || isKin(data.kin[1]));
+    }
+
+    function isLine(val) {
+      return val is string && val.size() <= 200;
+    }
+
+    function isKin(val) {
+      return val is map && val.keys().hasOnly(['who', 'phone']) && isLine(val.who) && isLine(val.phone);
     }
 
     // Who is asking: a signed-in Firebase Auth user with a profile users/{uid}.

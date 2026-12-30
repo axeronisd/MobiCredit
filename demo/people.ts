@@ -30,6 +30,8 @@ export function makeDemo(now: Date): Demo {
     let c: ClientInstallment = {
       id: `cl-${signed.getTime()}-${tenantId}-${i}`, tenantId, lastName, firstName: first.join(' '), inn: `1${String(20000000000 + k * 7919)}`.padEnd(14, '0'),
       phoneModel, phone: i % 5 === 1 ? `0700 000 ${100 + k}, 0555 000 ${100 + k}` : `0700 000 ${100 + k}`, imei: `35000000000${1000 + (n % PEOPLE.length) * 13}`, ...terms,
+      ...(i % 6 !== 5 && { down: Math.round(base * 0.25 / 1000) * 1000, address: ['г. Ош, ул. Ленина, 14', 'с. Кашкар-Кыштак, ул. Мира, 8', 'г. Кара-Суу, ул. Абдрахманова, 3'][i % 3], job: ['рынок «Келечек»', 'таксопарк', 'школа № 20'][i % 3],
+        guarantor: { name: PEOPLE[(k + 9) % PEOPLE.length], phone: `0700 000 ${300 + k}` }, kin: [{ who: 'Мама', phone: `0555 000 ${300 + k}` }, { who: 'Брат', phone: `0770 000 ${300 + k}` }] }),
       totalRemaining: contractTotal(terms), payments: makeSchedule(contractTotal(terms), months, signed).map((p, n) => ({ ...p, date: onDate(n) })), createdAt: signed.toISOString(),
     };
     for (let p = 0; p < paid; p++) {

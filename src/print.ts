@@ -9,6 +9,8 @@ const som = (n: number) => `${n.toLocaleString('ru-RU')} сом`;
 export function scheduleHtml(c: ClientInstallment, shop: string, today: Date) {
   const s = contractStatus(c, today);
   const paidLog = (c.paymentLog ?? []).filter((e) => !e.cancelledAt);
+  // Lines that a contract does not have are not printed
+  const more = (k: string, v: unknown) => (v ? row(k, v) : '');
   const row = (k: string, v: unknown) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`;
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>График платежей: ${esc(c.lastName)} ${esc(c.firstName)}</title>
 <style>
@@ -26,9 +28,11 @@ export function scheduleHtml(c: ClientInstallment, shop: string, today: Date) {
 <h1>График платежей по рассрочке</h1>
 <p class="muted">Магазин: ${esc(shop)} · Дата договора: ${esc(c.createdAt ? fmt(new Date(c.createdAt)) : '')} · Номер: ${esc(c.id)} · Напечатано: ${esc(fmt(today))}</p>
 <h2>Покупатель</h2>
-<table class="kv">${row('Фамилия, имя', `${c.lastName} ${c.firstName}`)}${row('ИНН / паспорт', c.inn)}${row('Телефоны', c.phone)}</table>
+<table class="kv">${row('Фамилия, имя', `${c.lastName} ${c.firstName}`)}${row('ИНН / паспорт', c.inn)}${row('Телефоны', c.phone)}${more('Адрес', c.address)}${more('Место работы', c.job)}${(c.kin ?? []).map((k) => row(k.who, k.phone)).join('')}</table>${c.guarantor ? `
+<h2>Поручитель</h2>
+<table class="kv">${row('ФИО', c.guarantor.name)}${more('Телефон', c.guarantor.phone)}</table>` : ''}
 <h2>Товар и условия</h2>
-<table class="kv">${row('Модель телефона', c.phoneModel)}${row('IMEI', c.imei)}${row('Цена телефона', som(c.phonePrice))}${row('Наценка', `${c.markupPercent}%`)}${row('Сумма рассрочки', som(s.total))}${row('Срок', `${c.payments.length} мес.`)}${row('Оплачено', som(s.paid))}${row('Остаток', som(c.totalRemaining))}</table>
+<table class="kv">${row('Модель телефона', c.phoneModel)}${row('IMEI', c.imei)}${row('Цена телефона', som(c.phonePrice + (c.down ?? 0)))}${more('Начальный взнос', c.down && som(c.down))}${row('Наценка', `${c.markupPercent}%`)}${row('Сумма рассрочки', som(s.total))}${row('Срок', `${c.payments.length} мес.`)}${row('Оплачено', som(s.paid))}${row('Остаток', som(c.totalRemaining))}</table>
 <h2>График платежей</h2>
 <table><tr><th>№</th><th>Дата</th><th>Сумма</th><th>Отметка об оплате</th></tr>
 ${c.payments.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.date)}</td><td>${esc(som(p.amount))}</td><td>${p.status === 'paid' || c.totalRemaining === 0 ? 'Оплачено' : ''}</td></tr>`).join('')}

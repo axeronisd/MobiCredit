@@ -43,6 +43,7 @@ const I = {
   cal: '<rect x="4" y="5.500" width="16" height="15" rx="2"/><path d="M4 10.500h16M8.500 3.500v4M15.500 3.500v4"/>',
   copy: '<rect x="8.500" y="8.500" width="12" height="12" rx="2"/><path d="M15.500 5.500v-2h-12v12h2"/>',
   again: '<path d="M19.500 13a7.500 7.500 0 1 1-1.700-5.800l2.200 2.300M20 4.500v5h-5"/>',
+  phone: '<rect x="6.500" y="2.500" width="11" height="19" rx="2.500"/><path d="M10.500 18.500h3"/>',
   page: '<path d="M6 3.500h8l4.500 4.500v12.500H6Z"/><path d="M14 3.500V8h4.500M9 12.500h6M9 16h6"/>',
   trash: '<path d="M4 6.500h16M9 6.500V4h6v2.500M6 6.500 7 20.500h10l1-14M10 10.500v6M14 10.500v6"/>',
 };
@@ -82,8 +83,8 @@ export const StackView = ({ d, small }: { d: Drawn; small?: boolean }) => (
 
 // Small stack in a row. More than 12 months are shown as a share of 12 layers: thinner ones cannot be told apart.
 const minis = new Map<string, Drawn>();
-export function Mini({ c, today, size = 1, pay, settled }: { c: ClientInstallment; today: Date; size?: number; pay?: boolean; settled?: boolean }) {
-  const rows = layersOf(c, today).map((x) => (x.state === 'due' && !pay ? 'wait' : x.state === 'late' && settled ? 'wait' : x.state));
+export function Mini({ c, today, size = 1, pay }: { c: ClientInstallment; today: Date; size?: number; pay?: boolean }) {
+  const rows = layersOf(c, today).map((x) => (x.state === 'due' && !pay ? 'wait' : x.state));
   const most = 12;
   const share = (s: string) => { const k = rows.filter((x) => x === s).length; return rows.length <= most || !k ? k : Math.max(1, Math.floor((k / rows.length) * most)); };
   const paid = share('paid'), late = share('late'), due = share('due'), n = Math.min(rows.length, most);

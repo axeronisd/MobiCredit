@@ -71,7 +71,7 @@ export function Reports(p: ReportsProps) {
   return (
     <>
       {wide
-        ? <><WidePage title="Отчёты" id="reports_view" right={when}>{body}</WidePage><WholeSlab {...whole} foot={`Период один и тот же для клиентов${cashier ? '' : ', аналитики'} и файлов.`} /></>
+        ? <><WidePage title="Отчёты" id="reports_view" right={when}>{body}</WidePage><WholeSlab {...whole} foot={cashier ? 'Период действует на файлы и суммы здесь.' : 'Период один и тот же для аналитики и файлов.'} /></>
         : <Page title="Отчёты" id="reports_view" onBack={p.onBack}>{when}<WholeCard {...whole} />{body}</Page>}
       {choosing && <PeriodSheet period={period} count={n.all} onPeriod={p.onPeriod} onClose={() => setChoosing(false)} />}
     </>

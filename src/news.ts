@@ -6,6 +6,11 @@ const SHOWN = 60 * DAY; // whoever comes later than this has already found every
 const AGAIN = 7 * DAY; // the terms that were put off come back in a week
 const dot = (s = '') => { const [d, m, y] = s.split('.').map(Number); return Date.UTC(y, m - 1, d); };
 
+// The lines of the paper contract came with the second edition of the terms. The first one promised that nothing new would be
+// kept without a warning, so a shop gets them only after it has accepted. An edition is empty in a build without the terms.
+export const linesOpen = (o: { edition: string; release: string; agreed: unknown }) =>
+  !o.edition || (o.edition > o.release && !!o.agreed);
+
 export const justMoved = (release: string, now: number) => now - Date.parse(release) < SHOWN;
 export interface Seen { news?: string; later?: number } // on this device: the release whose news were read, when the terms were put off
 export function windowFor(o: { user: UserAccount; release: string; ownTerm: boolean; agreed: unknown; seen: Seen; now: number }): 'news' | 'terms' | null {

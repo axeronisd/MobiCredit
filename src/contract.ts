@@ -42,7 +42,8 @@ export function markupFor(price: number, total: number) {
 }
 
 export interface ContractTerms {
-  phonePrice: number;
+  phonePrice: number; // without what was paid at once
+  down?: number; // not named: stays as it is
   markupPercent: number;
   months: number;
   firstDate: string; // дд.мм.гггг
@@ -83,7 +84,8 @@ export function editContract(c: ClientInstallment, t: ContractTerms): ClientInst
     const i = payments.length;
     payments.push({ id: `p-add-${i}`, date: dateOf(i), amount: sums.shift()!, status: 'pending' });
   }
-  return { ...c, phonePrice: t.phonePrice, markupPercent: t.markupPercent, totalRemaining, payments };
+  const { down: was, ...rest } = c, down = t.down ?? was;
+  return { ...rest, ...(down && { down }), phonePrice: t.phonePrice, markupPercent: t.markupPercent, totalRemaining, payments };
 }
 
 // Compact fingerprint of a schedule: undo is allowed only while the schedule is exactly as the payment left it.
@@ -157,37 +159,37 @@ export function acceptedThisMonth(clients: ClientInstallment[], today: Date) {
   return sum;
 }
 
-export type SortMode = 'debt' | 'next' | 'new' | 'old' | 'remaining' | 'name';
+export type SortMode = 'next' | 'far' | 'new' | 'old' | 'remaining' | 'least' | 'name' | 'back';
 export const SORT_LABEL: Record<SortMode, string> = {
-  debt: 'Сначала должники',
-  next: 'Ближайший платёж',
-  new: 'Сначала новые',
-  old: 'Сначала старые',
-  remaining: 'Больший остаток',
-  name: 'По фамилии',
+  next: 'Сначала ближайший платёж',
+  far: 'Сначала дальний платёж',
+  new: 'Сначала новые договоры',
+  old: 'Сначала старые договоры',
+  remaining: 'Сначала большой остаток',
+  least: 'Сначала малый остаток',
+  name: 'По фамилии, от А до Я',
+  back: 'По фамилии, от Я до А',
 };
 
 export function sortClients(list: ClientInstallment[], mode: SortMode, today: Date, createdAt: (c: ClientInstallment) => Date) {
-  const st = new Map(list.map((c) => [c.id, contractStatus(c, today)]));
   // Earliest unpaid date (overdue ones come first by nature); closed contracts go last.
   const firstDue = (c: ClientInstallment) => {
     if (c.totalRemaining === 0) return Infinity;
     const dates = c.payments.filter((p) => p.status === 'pending').map((p) => parseDot(p.date).getTime());
     return dates.length ? Math.min(...dates) : Infinity;
   };
+  const closed = (c: ClientInstallment) => +(c.totalRemaining === 0); // they stay last whichever way the list is turned
   const byName = (a: ClientInstallment, b: ClientInstallment) =>
     `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'ru');
   const cmp: Record<SortMode, (a: ClientInstallment, b: ClientInstallment) => number> = {
-    debt: (a, b) =>
-      st.get(b.id)!.daysOverdue - st.get(a.id)!.daysOverdue ||
-      st.get(b.id)!.overdueSum - st.get(a.id)!.overdueSum ||
-      firstDue(a) - firstDue(b) ||
-      byName(a, b),
     next: (a, b) => firstDue(a) - firstDue(b) || byName(a, b),
+    far: (a, b) => closed(a) - closed(b) || firstDue(b) - firstDue(a) || byName(a, b),
     new: (a, b) => createdAt(b).getTime() - createdAt(a).getTime(),
     old: (a, b) => createdAt(a).getTime() - createdAt(b).getTime(),
     remaining: (a, b) => b.totalRemaining - a.totalRemaining || byName(a, b),
+    least: (a, b) => closed(a) - closed(b) || a.totalRemaining - b.totalRemaining || byName(a, b),
     name: byName,
+    back: (a, b) => byName(b, a),
   };
   // Infinity - Infinity is NaN: treat as equal
   return [...list].sort((a, b) => cmp[mode](a, b) || 0);

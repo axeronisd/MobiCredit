@@ -9,6 +9,7 @@ import { serve } from './server.ts';
 import { Ic, Mark, StackView, type IconName } from '../src/ui/parts.tsx';
 import './demo.css';
 import '../src/ui/look.css';
+import '../src/ui/extra.css';
 
 // «Посмотреть демо» of the site leads to this build in dist/demo; `npm run demo` alone is the same page without a site around
 const SITE = import.meta.env.MODE === 'site';

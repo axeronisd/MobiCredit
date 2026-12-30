@@ -22,7 +22,7 @@ export const PeriodFields = ({ period, label, onPeriod }: { period: Period; labe
 // The period works at once: the button only says what will be seen and closes the window
 export const PeriodSheet = ({ period, count, onPeriod, onClose }: { period: Period; count: number; onPeriod: (p: Period) => void; onClose: () => void }) => (
   <Sheet label="Период" className="form" onClose={onClose}>
-    <SheetHead title="Период" sub="Действует на клиентов, суммы и отчёты" onClose={onClose} />
+    <SheetHead title="Период" sub="Действует на суммы и файлы" onClose={onClose} />
     <PeriodFields period={period} label="Период" onPeriod={onPeriod} />
     <button type="button" className="btn xl" id="btn_period_done" onClick={onClose}>Показать {deals(count)}</button>
   </Sheet>

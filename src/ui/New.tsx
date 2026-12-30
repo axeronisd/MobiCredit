@@ -1,21 +1,23 @@
 import React, { useState } from 'react';
-import { makeSchedule, typedPhone } from '../contract';
+import { makeSchedule } from '../contract';
 import { parseDot } from '../report';
 import { draw } from '../stack';
-import { checkDraft, contractOf, extraOf, num, recount, setDate, setKind, setSum, totalOf, wrongPhone, type Draft, type DraftErrors } from '../draft';
+import { baseOf, checkDraft, contractOf, extraOf, num, recount, setDate, setKind, setSum, totalOf, wrongPhone, type Draft, type DraftErrors } from '../draft';
 import { Plan } from './Contract';
+import { LineFields, PhoneBox } from './Lines';
 import { cleanSum } from './PaySheet';
 import { Page, WidePage } from './Shell';
 import { Field, Ic, Note, StackView } from './parts';
 import { count, dateY, longDate, NB, pays, som } from './words';
 
-const QUICK = ['3', '6', '12', '24'];
+const QUICK = ['1', '2', '3', '4', '5', '6'];
 const spaced = (v: string) => (/^\d+$/.test(v) ? som(+v) : v);
 const toIso = (dot: string) => dot.split('.').reverse().join('-');
 const toDot = (iso: string) => iso.split('-').reverse().join('.');
 const ORDER: [keyof DraftErrors, string][] = [
-  ['shop', 'select_new_shop'], ['price', 'new_price'], ['mark', 'new_mark'], ['months', 'new_months'], ['rows', 'btn_new_schedule'], ['model', 'new_model'],
+  ['shop', 'select_new_shop'], ['price', 'new_price'], ['down', 'new_down'], ['mark', 'new_mark'], ['months', 'new_months'], ['rows', 'btn_new_schedule'], ['model', 'new_model'],
   ['imei', 'new_imei'], ['last', 'new_last'], ['given', 'new_first'], ['inn', 'new_inn'], ['phones', 'new_phone_0'],
+  ['surety', 'new_surety'], ['surety_phone', 'new_surety_phone'], ['kin_phone_0', 'new_kin_phone_0'], ['kin_phone_1', 'new_kin_phone_1'],
 ];
 
 // What the client will pay, in one line
@@ -38,14 +40,15 @@ function Growing({ d }: { d: Draft }) {
   })} />;
 }
 
-export function NewContract({ draft: d, shops, wide, off, saving, error, today, onDraft, onSubmit, onClose }: {
+export function NewContract({ draft: d, shops, lines, wide, off, saving, error, today, onDraft, onSubmit, onClose }: {
   draft: Draft;
   shops?: { id: string; name: string }[]; // the admin outside a shop has to choose one
+  lines: boolean; // the lines of the paper contract are open to this shop
   wide: boolean; off: boolean; saving: boolean; error: string | null; today: Date;
   onDraft: (d: Draft) => void; onSubmit: () => void; onClose: () => void;
 }) {
-  const [errors, setErrors] = useState<DraftErrors>({}), [tries, setTries] = useState(0), [open, setOpen] = useState(false);
-  const total = totalOf(d), price = num(d.price), left = Object.keys(errors).length, badTel = Math.max(0, wrongPhone(d));
+  const [errors, setErrors] = useState<DraftErrors>({}), [tries, setTries] = useState(0), [open, setOpen] = useState(false), [more, setMore] = useState(false);
+  const total = totalOf(d), price = baseOf(d), left = Object.keys(errors).length, badTel = Math.max(0, wrongPhone(d));
   const put = (part: Partial<Draft>, ...fixed: (keyof DraftErrors)[]) => {
     onDraft({ ...d, ...part });
     clear(fixed);
@@ -61,18 +64,22 @@ export function NewContract({ draft: d, shops, wide, off, saving, error, today, 
     setTries(tries + 1);
     if (!first) return onSubmit();
     if (first[0] === 'rows') setOpen(true);
-    const field = document.getElementById(first[0] === 'phones' ? `new_phone_${badTel}` : first[1]);
-    field?.focus({ preventScroll: true });
-    field?.closest('.f')?.scrollIntoView({ block: 'center' });
+    if (/^(surety|kin)/.test(first[0])) setMore(true);
+    setTimeout(() => { // the closed part has to open first
+      const field = document.getElementById(first[0] === 'phones' ? `new_phone_${badTel}` : first[1]);
+      field?.focus({ preventScroll: true });
+      field?.closest('.f')?.scrollIntoView({ block: 'center' });
+    });
   };
 
   const rows = d.rows, day = (r: Draft['rows'][number]) => `${longDate(parseDot(r.date))}${NB}${r.date.slice(-4)}`;
   const money = (
     <section className="fs">
       <h2>Деньги</h2>
-      <Field id="new_price" label="Цена телефона, сом" className="mid2" inputMode="numeric" value={spaced(d.price)} error={errors.price} onChange={(e) => again({ price: cleanSum(e.target.value) }, 'price', 'mark')} />
+      <Field id="new_price" label="Цена телефона, сом" className="mid2" inputMode="numeric" value={spaced(d.price)} error={errors.price} onChange={(e) => again({ price: cleanSum(e.target.value) }, 'price', 'down', 'mark')} />
+      <Field id="new_down" label="Начальный взнос, сом" inputMode="numeric" placeholder="без взноса" value={spaced(d.down)} error={errors.down} hint={num(d.down) > 0 && price > 0 ? `В рассрочку пойдёт ${som(price)} сом` : undefined} onChange={(e) => again({ down: cleanSum(e.target.value) }, 'down', 'mark')} />
       <Field id="new_mark" label="Наценка" error={errors.mark}
-        hint={price ? (d.kind === 'percent' ? `Это ${som(extraOf(d))} сом` : `Это ${som(+((extraOf(d) / price) * 100).toFixed(1))}% от цены`) : 'Прибавится к цене телефона'}>
+        hint={price ? (d.kind === 'percent' ? `Это ${som(extraOf(d))} сом` : `Это ${som(+((extraOf(d) / price) * 100).toFixed(1))}% от цены`) : 'Прибавится к сумме рассрочки'}>
         {(aria) => (
           <div className="duo">
             <input {...aria} inputMode="decimal" autoComplete="off" value={d.kind === 'percent' ? d.mark : spaced(d.mark)}
@@ -87,7 +94,7 @@ export function NewContract({ draft: d, shops, wide, off, saving, error, today, 
         {(aria) => (
           <div className="mth">
             {QUICK.map((m) => <button type="button" key={m} aria-pressed={d.months === m} onClick={() => again({ months: m }, 'months')}>{m}</button>)}
-            <input {...aria} inputMode="numeric" autoComplete="off" maxLength={2} placeholder="свой" aria-label="Свой срок, от 1 до 60 месяцев" value={QUICK.includes(d.months) ? '' : d.months}
+            <input {...aria} inputMode="numeric" autoComplete="off" maxLength={2} placeholder="Другой срок" aria-label="Свой срок, от 1 до 60 месяцев" value={QUICK.includes(d.months) ? '' : d.months}
               onChange={(e) => again({ months: e.target.value.replace(/\D/g, '') }, 'months')} />
           </div>
         )}
@@ -132,17 +139,19 @@ export function NewContract({ draft: d, shops, wide, off, saving, error, today, 
       <Field id="new_phone_0" label="Телефоны" error={errors.phones}>
         {(aria) => d.phones.map((t, i) => (
           <div className="telin" key={i}>
-            {/* The code stands still; a number of another country starts with + and hides it */}
-            <span className={t.startsWith('+') ? 'tp far' : 'tp'}>
-              <i aria-hidden="true">+996</i>
-              <input {...(i === badTel && aria)} id={`new_phone_${i}`} type="tel" autoComplete="off" value={t} aria-label={`Телефон ${i + 1}${t.startsWith('+') ? '' : ', после +996'}`} placeholder={i ? 'Второй номер' : '555 123 456'}
-                onChange={(e) => put({ phones: d.phones.map((p, k) => (k === i ? typedPhone(e.target.value) : p)) }, 'phones')} />
-            </span>
+            <PhoneBox {...(i === badTel && aria)} id={`new_phone_${i}`} value={t} aria-label={`Телефон ${i + 1}${t.startsWith('+') ? '' : ', после +996'}`} placeholder={i ? 'Второй номер' : '555 123 456'}
+              onText={(v) => put({ phones: d.phones.map((p, k) => (k === i ? v : p)) }, 'phones')} />
             {d.phones.length > 1 && <button type="button" className="icb" aria-label={`Убрать телефон ${i + 1}`} onClick={() => { put({ phones: d.phones.filter((_, k) => k !== i) }, 'phones'); document.getElementById('new_phone_0')?.focus(); }}><Ic n="close" s={20} /></button>}
           </div>
         ))}
       </Field>
       <button type="button" className="lnk" id="btn_add_phone" onClick={() => { put({ phones: [...d.phones, ''] }); setTimeout(() => document.getElementById(`new_phone_${d.phones.length}`)?.focus()); }}><Ic n="plus" s={20} />Ещё номер</button>
+    </section>
+  );
+  const paper = lines && (
+    <section className="fs">
+      <button type="button" className="fold" id="btn_new_paper" aria-expanded={more} onClick={() => setMore(!more)}><span><b>Ещё из расписки</b><small>адрес, работа, поручитель, доп. номера</small></span><Ic n="down" s={20} /></button>
+      {more && <div className="unf"><LineFields at="new" l={d} errors={errors} onChange={put} /></div>}
     </section>
   );
   const forShop = shops && (
@@ -169,7 +178,7 @@ export function NewContract({ draft: d, shops, wide, off, saving, error, today, 
     return (
       <>
         <WidePage title="Новая рассрочка" id="add_client_modal">
-          <form className="nf" id="new_form" noValidate onSubmit={submit}><div>{forShop}{money}</div><div>{phone}{client}</div></form>
+          <form className="nf" id="new_form" noValidate onSubmit={submit}><div>{forShop}{money}</div><div>{phone}{client}{paper}</div></form>
           {live}
         </WidePage>
         <aside className="mc sl" aria-label="Что получится">
@@ -195,7 +204,7 @@ export function NewContract({ draft: d, shops, wide, off, saving, error, today, 
         <p className="pale">{words(d, today)}</p>
         <Growing d={d} />
       </section>
-      <form id="new_form" noValidate onSubmit={submit}>{forShop}{money}{phone}{client}</form>
+      <form id="new_form" noValidate onSubmit={submit}>{forShop}{money}{phone}{client}{paper}</form>
       {live}
     </Page>
   );

@@ -36,12 +36,15 @@ const csv = contractsReport([c], () => 'shop-a', today);
 assert.ok(csv.startsWith('﻿№;Магазин;'));
 assert.ok(csv.includes('"=""12345678901234"""'), 'ИНН must stay text in Excel');
 assert.ok(csv.includes('"=""+996 555 123456, 0700 111222"""'), 'phones must stay text');
-assert.ok(csv.endsWith(';19000;2;01.11.2026;39;Просрочка'));
+assert.ok(csv.endsWith(';19000;2;01.11.2026;39;Просрочка;;;;;'));
 
 // The cashier's file has no markup and no price it can be counted from; the other columns stay in place
 const forCashier = contractsReport([c], () => 'shop-a', today, false);
 assert.ok(!/Наценка|Цена телефона/.test(forCashier));
 assert.ok(forCashier.split('\r\n').filter(Boolean).every((line) => line.split(';').length === csv.split('\r\n')[0].split(';').length - 2));
+const signed = contractsReport([{ ...c, down: 5000, address: 'Бишкек', guarantor: { name: 'Асанов', phone: '+996 700 000 105' }, kin: [{ who: 'мама', phone: '+996 555 000 306' }] }], () => 'shop-a', today);
+assert.ok(signed.includes(`;${c.phonePrice + 5000};${c.markupPercent};5000;`), 'the price is the whole one, with what was paid at once');
+assert.ok(signed.endsWith(';Бишкек;;Асанов;"=""+996 700 000 105""";"=""мама +996 555 000 306"""'));
 const evil = contractsReport([{ ...c, lastName: '=HYPERLINK("http://x")' }], () => 'shop-a', today);
 assert.ok(evil.includes(`"'=HYPERLINK(""http://x"")"`), 'a name must not become a formula');
 
