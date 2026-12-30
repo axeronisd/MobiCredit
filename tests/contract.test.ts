@@ -58,7 +58,9 @@ const later = { ...c, id: 'later', lastName: 'А', payments: [pay('01.12.2026', 
 const fine = { ...c, id: 'fine', lastName: 'В', payments: [pay('15.12.2026', 12000)], totalRemaining: 12000 };
 const done = { ...c, id: 'done', lastName: 'Г', payments: [pay('01.10.2026', 12000, 'paid')], totalRemaining: 0 };
 const created = (x: { createdAt?: string }) => new Date(x.createdAt!);
-assert.deepEqual(sortClients([done, fine, later, late], 'debt', today, created).map((x) => x.id), ['late', 'later', 'fine', 'done']);
+assert.deepEqual(sortClients([done, fine, later, late], 'far', today, created).map((x) => x.id), ['fine', 'later', 'late', 'done']); // turned over, but closed ones stay last
+assert.equal(sortClients([done, fine, later, late], 'least', today, created)[3].id, 'done');
+assert.deepEqual(sortClients([done, fine, later, late], 'back', today, created).map((x) => x.id), ['done', 'fine', 'late', 'later']);
 assert.deepEqual(sortClients([done, fine, later, late], 'next', today, created).map((x) => x.id), ['late', 'later', 'fine', 'done']);
 assert.deepEqual(sortClients([done, fine, later, late], 'name', today, created).map((x) => x.id), ['later', 'late', 'fine', 'done']);
 
@@ -99,6 +101,15 @@ const html = scheduleHtml({ ...p1, firstName: '<script>x</script>' }, 'shop<b>',
 assert.ok(!html.includes('<script>x'));
 assert.ok(html.includes('&lt;script&gt;'));
 assert.ok(html.includes('shop&lt;b&gt;'));
+// A contract without the lines of the paper one is printed as before; with them they are there, and the price is the whole one
+assert.ok(!/взнос|Адрес|работы|Поручитель/.test(html));
+const signed = scheduleHtml({ ...p1, down: 5000, address: 'Бишкек', guarantor: { name: 'Асанов' }, kin: [{ who: 'мама', phone: '+996 555 000 306' }] }, 'shop', today);
+for (const x of ['<th>Адрес</th><td>Бишкек', '<th>ФИО</th><td>Асанов', '<th>мама</th><td>+996 555 000 306', `<th>Начальный взнос</th><td>${(5000).toLocaleString('ru-RU')} сом`, `<th>Цена телефона</th><td>${(p1.phonePrice + 5000).toLocaleString('ru-RU')} сом`]) assert.ok(signed.includes(x), x);
+{ // What was paid at once: kept when it is not named, changed when it is, gone when it is zero
+  const c = { ...p1, down: 5000 }, t = { phonePrice: c.phonePrice, markupPercent: c.markupPercent, months: c.payments.length, firstDate: c.payments[0].date };
+  const down = (over: object) => { const x = editContract(c, { ...t, ...over }) as ClientInstallment; return [x.down, 'down' in x, x.totalRemaining === c.totalRemaining]; };
+  assert.deepEqual([down({}), down({ down: 7000 }), down({ down: 0 })], [[5000, true, true], [7000, true, true], [undefined, false, true]]);
+}
 
 // Payments report: one line per payment, cancelled marked
 const csv = paymentsReport([u2], () => 'shop');

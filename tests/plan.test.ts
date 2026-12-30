@@ -38,11 +38,9 @@ const g = homeGroups(all, today);
 assert.deepEqual([g.late, g.today, g.week].map((x) => x.map((p) => p.c.id)), [['late'], ['due', 'last'], ['week']]);
 assert.equal(stillOwed(g.today), 190);
 
-// The one who has just paid stays in place, counted as paid; a part of the sum leaves the rest
+// A part of the sum leaves the rest, the whole sum takes the person off the list
 const paid = applyPayment(due, 60, 'kassa', today, 'e1'), entry = paid.paymentLog![0];
-const after = homeGroups([paid, late], today, { id: 'due', entry });
-assert.deepEqual(after.today.map((p) => [p.c.id, p.owed, p.done]), [['due', 100, 60]]);
-assert.equal(stillOwed(after.today), 40);
+assert.equal(stillOwed(homeGroups([paid, late], today).today), 40);
 assert.equal(homeGroups([applyPayment(due, 100, 'kassa', today, 'e1')], today).today.length, 0);
 
 // Till: cancelled payments are not money, the plan does not pull in debts of earlier months
@@ -61,6 +59,8 @@ assert.equal(lastMonthTaken([applyPayment(late, 100, 'k', new Date(2026, 9, 30))
 for (const q of ['0700000100', '0555112233', '000 100', 'due айг', 'айгерим due', '350000000001000']) assert.ok(matches(due, q), q);
 for (const phone of ['+996 700 111 222', '0700111222', '700 111 222']) for (const q of ['0700 111', '+996 700', '700111222']) assert.ok(matches({ ...due, phone }, q), `${q} in ${phone}`);
 assert.ok(matches(due, 'айгерим 13') && matches(due, 'due iphone'));
+const near = { ...due, guarantor: { name: 'Асанов', phone: '+996 700 000 105' }, kin: [{ who: 'мама', phone: '+996 555 000 306' }] };
+assert.ok(matches(near, '0700 000 105') && matches(near, '555000306') && !matches(due, '555000306')); // a call from the family
 assert.ok(!matches(due, '0700999') && !matches(due, 'due samsung'));
 
 // Paid before the history began is shown separately, never lost

@@ -60,24 +60,20 @@ export function foldRows(a: Layer[], opened: ReadonlySet<LayerState>): Layer[][]
 export type GroupKey = 'late' | 'today' | 'week';
 export interface Person {
   c: ClientInstallment;
-  owed: number; // what was asked for before the payment just accepted
-  done?: number; // accepted a moment ago
+  owed: number;
 }
-export const stillOwed = (a: Person[]) => a.reduce((s, p) => s + Math.max(0, p.owed - (p.done ?? 0)), 0);
+export const stillOwed = (a: Person[]) => a.reduce((s, p) => s + p.owed, 0);
 
 // Who pays now. Everyone stands in one group only: late first, then today, then the next six days.
-// `just`: the payment accepted a moment ago; its row stays where it was and says so, instead of jumping away.
-export function homeGroups(clients: ClientInstallment[], today: Date, just?: { id: string; entry: PaymentLogEntry }): Record<GroupKey, Person[]> {
+export function homeGroups(clients: ClientInstallment[], today: Date): Record<GroupKey, Person[]> {
   const g: Record<GroupKey, Person[]> = { late: [], today: [], week: [] };
   const first = new Map<string, number>();
   for (const c of clients) {
-    const paid = just?.id === c.id ? just.entry : undefined;
-    const was = paid ? { ...c, ...paid.before } : c;
-    if (was.totalRemaining === 0) continue;
-    const key = contractStatus(was, today).overdueCount ? 'late' : dueWithin(was, today, 1).count ? 'today' : dueWithin(was, today, 7).count ? 'week' : null;
+    if (c.totalRemaining === 0) continue;
+    const key = contractStatus(c, today).overdueCount ? 'late' : dueWithin(c, today, 1).count ? 'today' : dueWithin(c, today, 7).count ? 'week' : null;
     if (!key) continue;
-    g[key].push({ c, owed: owedNow(was, today), done: paid?.amount });
-    first.set(c.id, Math.min(...was.payments.filter((x) => x.status === 'pending').map((x) => parseDot(x.date).getTime())));
+    g[key].push({ c, owed: owedNow(c, today) });
+    first.set(c.id, Math.min(...c.payments.filter((x) => x.status === 'pending').map((x) => parseDot(x.date).getTime())));
   }
   const byName = (a: Person, b: Person) => `${a.c.lastName} ${a.c.firstName}`.localeCompare(`${b.c.lastName} ${b.c.firstName}`, 'ru');
   const byDate = (a: Person, b: Person) => first.get(a.c.id)! - first.get(b.c.id)!;
@@ -129,10 +125,12 @@ export function lastMonthTaken(clients: ClientInstallment[], today: Date) {
 }
 
 export function matches(c: ClientInstallment, term: string) {
-  const text = `${c.firstName} ${c.lastName} ${c.firstName} ${c.phoneModel} ${c.imei} ${c.inn} ${c.phone || ''}`.toLowerCase();
+  // The numbers of the guarantor and the family are looked for too: a call may come from any of them
+  const tels = [c.phone, c.guarantor?.phone, ...(c.kin ?? []).map((k) => k.phone)].filter(Boolean).join(', ');
+  const text = `${c.firstName} ${c.lastName} ${c.firstName} ${c.phoneModel} ${c.imei} ${c.inn} ${tels}`.toLowerCase();
   const q = term.trim().toLowerCase();
   // Words may come in any order («Иванов iPhone»); a phone may be typed without the spaces it is stored with
-  return text.includes(q) || (/\p{L}/u.test(q) && q.split(/\s+/).every((w) => text.includes(w))) || (/^[\d\s+()-]{3,}$/.test(q) && text.replace(/[^\d,]/g, '').includes(q.replace(/\D/g, ''))) || phoneFound(c.phone, q);
+  return text.includes(q) || (/\p{L}/u.test(q) && q.split(/\s+/).every((w) => text.includes(w))) || (/^[\d\s+()-]{3,}$/.test(q) && text.replace(/[^\d,]/g, '').includes(q.replace(/\D/g, ''))) || phoneFound(tels, q);
 }
 
 // Paid before the history began (10.12.2026): the sum is known, the date and the cashier are not.

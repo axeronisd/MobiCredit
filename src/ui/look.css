@@ -38,7 +38,6 @@
 .ok{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--ok);color:#fff;vertical-align:-1px;flex:none}
 .ok .ic{stroke-width:3.4}
 .blue .ok{background:var(--okl);color:var(--blue3)}
-.okt{color:var(--ok);font-weight:600;margin-left:6px}
 
 /* ---- телефон из слоёв ---- */
 .stk{display:block;overflow:visible;flex:none}
@@ -91,7 +90,7 @@
 .day .big{margin:8px 0 6px}
 .day .stk{position:absolute;right:-24px;bottom:24px;z-index:-1}
 .shelf{position:absolute;left:0;right:0;bottom:0;height:54px;padding:0 20px;display:flex;align-items:center;gap:10px;font-size:16px;background:rgba(96,156,255,.2);box-shadow:inset 0 1px 0 rgba(170,206,255,.5)}
-.shelf b,.got b{font-weight:600} .shelf i{color:var(--pale)}
+.shelf b{font-weight:600} .shelf i{color:var(--pale)}
 .quick{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;margin:12px 0 22px}
 .quick button{display:flex;flex-direction:column;align-items:center;gap:6px;height:88px;padding-inline:8px;border-radius:20px;justify-content:flex-start;padding-top:14px;background:var(--ice);color:var(--ink);font-size:13px;font-weight:600;line-height:1.2;text-align:center}
 .quick .ic{color:var(--blue)} .quick .main{background:var(--blue);color:#fff} .quick .main .ic{color:#fff}
@@ -195,7 +194,7 @@
 @media (hover:hover){.side nav button:not([aria-current]):hover{background:var(--ice);color:var(--ink)}}
 .shop{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line)} .shop b{font-weight:600} .shop button{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--mut)}
 .dh{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:24px;align-items:start;padding-bottom:12px}
-.now .big{font-size:64px;margin:6px 0 12px -3px} .now .big i,.got i{color:var(--mut)} .now .big i{font-size:22px} .got{display:flex;gap:8px;align-items:center}
+.now .big{font-size:64px;margin:6px 0 12px -3px} .now .big i{color:var(--mut)} .now .big i{font-size:22px}
 .mon header{display:flex;align-items:baseline;gap:10px} .mon h2{font-size:17px;font-weight:600} .mon header b{color:var(--ink);font-weight:600} .dh .mon header{justify-content:space-between} .dh .bars{height:116px;margin-top:6px}
 .find{display:flex;align-items:center;gap:20px;justify-content:space-between;padding:0 0 6px} .find .srch{width:300px} .find input{height:44px;font-size:16px;border-radius:12px} .find p{color:var(--mut);font-size:15px} .find p b{color:var(--ink);font-weight:600}
 .tbl{width:100%;border-collapse:collapse;font-size:16px;letter-spacing:-.005em} .tbl th{font-weight:500;text-align:left}
@@ -235,7 +234,7 @@
 }
 @media (max-width:1290px) and (min-width:1000px){
   .desk{grid-template-columns:92px minmax(0,1fr) 340px}
-  .desk>main{padding:18px 20px} .tbl .c2,.tbl .c5{display:none} .tbl .m2{display:block;color:var(--mut);font-size:15px} .tbl td button{min-height:56px;line-height:1.3}
+  .desk>main{padding:18px 20px} .tbl .c2{display:none} .tbl .m2{display:block;color:var(--mut);font-size:15px} .tbl td button{min-height:56px;line-height:1.3}
   .dh{grid-template-columns:auto minmax(0,1fr)} .now .big{font-size:48px} .find p{display:none} .find .srch{width:100%}
   .lay{height:62%;right:-90px;top:60px} .lay ol{display:none} .login.wide .enter{width:440px;padding:0 48px}
   .slab{padding:22px 20px} .slab .contract .big,.slab .contract .big.six{font-size:44px} .slab .plan{width:182px} .sheet{width:340px}
@@ -316,15 +315,15 @@ body{background:#fff} .brow{display:none}
 /* списки и меню */
 .got1{width:calc(100% + 8px)} .got1 .amt{display:flex;align-items:center}
 /* a long model name is cut, the client's name and the sums never are */
-.tbl.ppl{table-layout:fixed} .ppl th:nth-child(1){width:208px} .ppl th:nth-child(3){width:92px} .ppl th:nth-child(4){width:122px} .ppl th:nth-child(5){width:108px} .ppl th:nth-child(6){width:112px} .ppl td.c2{overflow:hidden;text-overflow:ellipsis} .ppl td:first-child{overflow:hidden} .ppl td:first-child button{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;text-align:left}
+
 .sl{scrollbar-color:rgba(255,255,255,.34) transparent}
-.tbl .gm td{border:0!important} .tbl .gm .lnk{font-weight:500} .tbl .gm .lnk::after{display:none} .tbl .gm:hover td{background:none!important}
+
 .side nav a{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:12px;font-weight:500;letter-spacing:-.01em;color:var(--mut)} .shop small{display:block;color:var(--mut);font-size:14px} .shop b{overflow-wrap:anywhere}
 @media (hover:hover){.side nav a:hover{background:var(--ice);color:var(--ink)}}
 .desk:has(>main:last-child){grid-template-columns:218px minmax(0,1fr)} /* no blue column */
 @media (max-width:1430px) and (min-width:1000px){.desk:has(>main:last-child){grid-template-columns:92px minmax(0,1fr)} .side nav a{flex-direction:column;justify-content:center;gap:4px;padding:6px 2px;font-size:13px;line-height:1.15;min-height:56px} .shop small{display:none}}
-@media (min-width:1600px){.ppl th:nth-child(1){width:26%}}
-@media (max-width:1290px) and (min-width:1000px){.tbl.ppl{table-layout:auto} .ppl td:first-child{width:100%;max-width:0} .ppl th:nth-child(n){width:auto} .ppl td:first-child small{overflow:hidden;text-overflow:ellipsis} .slab .btn.xl{font-size:17px;padding-inline:8px;letter-spacing:-.02em} .slab .pk button{font-size:14px;letter-spacing:-.03em}}
+
+@media (max-width:1290px) and (min-width:1000px){.slab .btn.xl{font-size:17px;padding-inline:8px;letter-spacing:-.02em} .slab .pk button{font-size:14px;letter-spacing:-.03em}}
 .day .big.seven{font-size:42px} @media (max-width:379px){.day .big.seven{font-size:38px}} .sum1 .big.seven{font-size:40px;white-space:normal} .sheet dd{white-space:nowrap}
 .cashw .tbl td:nth-child(2) button,.cashw .tbl td:nth-child(3){max-width:300px;overflow:hidden;text-overflow:ellipsis} .cashw .tbl td:nth-child(3){max-width:210px}
 .dayl .d{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .slab .btn{white-space:nowrap}
@@ -426,3 +425,36 @@ body{background:#fff} .brow{display:none}
   .twin,.opts{grid-template-columns:minmax(0,1fr)} .duo{grid-template-columns:minmax(0,1fr) 104px} .mth{grid-template-columns:repeat(4,1fr)} .mth input{grid-column:1/-1} .seg4{grid-template-columns:1fr 1fr}
   .nr li{grid-template-columns:20px minmax(0,1.5fr) minmax(0,1fr);gap:4px} .nr input{padding:0 6px;font-size:15px} .tp input{padding-right:8px} .strip{flex-wrap:wrap;gap:0 10px;padding-top:10px} .strip span{flex:1 1 70%} .cmp td,.cmp tbody th{font-size:15px}
 }
+
+/* ================= третий круг: первый экран с аналитикой, договор как расписка (30.12.2026) ================= */
+/* первый экран */
+.anp>main>.chips{margin-bottom:10px}
+
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 8px} .hands{margin:0 0 24px} .hands>*{flex-direction:row;min-height:56px;gap:8px} .hands .main{background:var(--blue);color:#fff} .hands .main .ic{color:#fff} .hands .main:active{background:var(--blue3)} @media (hover:hover){.hands .main:hover{background:var(--blue3)}} .tiles button{display:grid;gap:1px;align-content:start;min-height:92px;padding:13px 16px 12px;border-radius:20px;background:var(--ice);line-height:1.25} .tiles span{font-size:15px;color:var(--mut)} .tiles b{font-size:22px;font-weight:700;letter-spacing:-.03em;white-space:nowrap} .tiles small{color:var(--mut)} .tiles .late b{color:var(--red)}
+.tiles button:active{background:var(--ice2)} @media (hover:hover){.tiles button:hover{background:var(--ice2)}}
+.and .tiles{grid-template-columns:repeat(4,minmax(0,1fr));margin:0 0 24px} @media (max-width:1200px){.and .tiles{grid-template-columns:1fr 1fr}}
+.earn{margin-bottom:26px;padding:0 4px} .earn h2{font-size:20px;font-weight:700;letter-spacing:-.01em} .earn .big{font-size:42px;margin-top:2px} .earn .big i{color:var(--mut)} .earn .track{height:14px;border-radius:7px;margin:14px 0 6px} .earn .track span{border-radius:7px} .earn dl{display:flex;justify-content:space-between} .earn dl div{display:block;padding:0} .earn dd{text-align:left;font-size:18px} .earn div:last-child>:is(dt,dd){text-align:right} .earn dt{font-size:15px}
+.owe{padding:18px 18px 14px;border-radius:var(--r1);min-height:182px;--light:50% 80% at 110% 34%} .owe .big{margin-top:6px} .owe>.pale{font-size:15px;margin-top:2px;max-width:230px;text-wrap:balance} .owe .stk{position:absolute;right:-20px;top:14px;height:104px;width:auto;z-index:-1} .owe .trio{margin-top:26px;border-bottom:0;padding-bottom:0} .owe .trio dd{font-size:24px;font-weight:700;letter-spacing:-.03em}
+.cnts p{min-height:76px;padding:13px 16px 12px;border-radius:20px;box-shadow:inset 0 0 0 1.5px var(--line)} .cnts p>*{display:block} .cnts i{font-size:15px;font-weight:400;color:var(--mut);letter-spacing:0} .and .tiles:has(+.cnts){margin-bottom:8px}
+.dev{display:flex;align-items:center;gap:10px;margin:12px 0 14px;padding:10px 14px 10px 11px;border-radius:16px;background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)} .dev p{min-width:0} .dev b{display:block;font-size:20px;font-weight:700;letter-spacing:-.02em;line-height:1.2;overflow-wrap:anywhere} .dev span{display:block;font-size:17px;font-weight:500;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;user-select:all}
+.from{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap} .from span{font-weight:400;font-size:15px}
+/* порядок списка */
+.sorts{display:grid;grid-template-columns:repeat(4,auto);padding:4px;margin:10px 0 0;border-radius:var(--r2);background:var(--ice)} .sorts button{display:flex;align-items:center;justify-content:center;gap:2px;min-height:44px;border-radius:12px;font-size:15px;font-weight:500;color:var(--mut)} .sorts [aria-pressed=true]{background:#fff;color:var(--blue);font-weight:600;box-shadow:0 1px 3px rgba(11,45,140,.18)}
+.nsort{display:none;max-width:440px} @media (max-width:1290px){.nsort{display:block}} /* a narrow computer has no column with the date to press */
+.sorts .ic,.ct thead .ic{transition:transform .15s} .up .ic{transform:rotate(180deg)}
+.clsp .top .srt{margin:0;font-size:15px} .clsp .cols2{margin-top:12px} .clsp .who small+.nt{margin-top:0} .grp .part{display:flex;align-items:baseline;gap:8px;padding:18px 4px 4px;border:0} .grp .part+li{border-top:0} .part span{color:var(--mut)} .grp .part:first-child{padding-top:10px}
+.cut1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .am::placeholder{font-size:26px;letter-spacing:-.02em;font-weight:600} #pay_form>.btn{margin-top:16px} .ct tbody .gh{height:52px} .ct tbody .gh th{padding-left:10px}
+/* договор как расписка */
+.trio{display:flex;gap:0;margin:16px 0 0;padding:10px 0 11px;border-block:1px solid rgba(190,216,255,.34)} .trio div{display:block!important;flex:1;padding:0 0 0 12px!important;border-left:1px solid rgba(190,216,255,.34)} .trio div:first-child{padding-left:0!important;border:0} .trio dt{color:var(--pale);font-size:14px} .trio dd{text-align:left;font-size:18px;font-weight:600;letter-spacing:-.02em}
+.contract .sch{margin-top:0;padding-top:16px} .contract .prog{top:14px;display:flex;gap:8px;align-items:baseline;font-size:15px} .contract .prog b{font-size:18px}
+.contract .plan{width:206px} .contract .sch .stk{margin:0 -74px 0 -8px}
+.contract .plan li:not(.pk){grid-template-columns:16px auto 1fr auto;padding-right:10px;column-gap:7px} .plan .n{font-size:13px;color:var(--pale);font-weight:400;text-align:right} .plan .s .ic{color:var(--okl);stroke-width:3;vertical-align:-2px}
+.contract .plan .due:not(.pk){height:50px;margin-top:-25px;line-height:1.2;align-items:center;border-radius:13px;box-shadow:0 6px 20px rgba(3,20,90,.34)} .plan .due .d{font-size:16px} .plan .due small{display:block;font-weight:500;font-size:13px;white-space:nowrap} .plan .due .m{font-size:19px;letter-spacing:-.02em} .plan .due .n{color:var(--blue)} .plan .late .n{color:var(--red)}
+.contract .shut{position:static;margin-top:8px}
+.paper{counter-reset:p;margin:4px 0 26px;padding:6px 18px 4px;border-radius:var(--r1);box-shadow:inset 0 0 0 1.5px var(--line)} .paper section{padding:14px 0 8px} .paper section+section{border-top:1.5px solid var(--line)} .paper :is(h2,h3){font-size:18px;font-weight:700;letter-spacing:-.01em;margin-bottom:2px} .paper :is(h2,h3)::before{counter-increment:p;content:counter(p) ". ";color:var(--blue)}
+.paper .data>div{padding-inline:0;border-top:1px dashed #cfd9ee} .paper .data>div:first-child{border-top:0} .paper .data .tel{padding:4px 0} .paper dt::first-letter{text-transform:uppercase} @media (max-width:339px){.paper .data dd{letter-spacing:-.02em} .paper .data>div{gap:8px} .paper .data dt{font-size:14px}}
+.slab .paper{box-shadow:none;padding:0;margin:0 0 18px} .slab .paper section+section{border-color:rgba(255,255,255,.24)} .slab .paper .data>div{border-top-color:rgba(255,255,255,.2)} .slab .paper :is(h2,h3)::before{color:#fff}
+.mth{grid-template-columns:repeat(6,1fr)} .mth input{grid-column:1/-1} .unf{padding-top:16px}
+.twin>.f:last-child:nth-child(odd){grid-column:1/-1} @media (min-width:340px){.tels{grid-template-columns:minmax(0,.8fr) minmax(0,1fr)}} .tels .tp input{padding-right:6px}
+@media (max-width:379px){.contract .plan{width:190px} .tiles b{font-size:20px} .tiles button{padding-inline:13px}}
+@media (max-width:339px){.owe .stk{right:-44px} .contract .big{white-space:nowrap} .contract .big i{display:inline} .trio dt{font-size:12.5px} .trio div{padding-left:9px!important} .trio dd{font-size:16px} .contract .big{font-size:40px} .clsp .cols2{font-size:13px;white-space:nowrap}}

@@ -29,7 +29,7 @@ export function TabBar({ tab, role, atShops, fresh, onTab, onNew }: NavProps) {
   );
   return (
     <nav className="mc tabs" aria-label="Разделы">
-      {atShops ? at('shops', 'shop', 'Магазины') : at('home', 'home', 'Главная')}
+      {atShops ? at('shops', 'shop', 'Магазины') : role !== 'cashier' && at('home', 'trend', 'Аналитика')}
       {at('clients', 'people', 'Клиенты')}
       {onNew && <button type="button" className="new" id="btn_add_client_trigger" onClick={onNew} aria-label="Новая рассрочка"><span><Ic n="plus" /></span>Новая</button>}
       {atShops ? at('users', 'staff', 'Логины') : at('cash', 'till', 'Касса')}
@@ -45,10 +45,10 @@ export function Side({ tab, role, atShops, fresh, reads, who, plan, onTab, onNew
       <div className="brand"><Mark s={30} /><b>MobileCredit</b></div>
       {onNew && <button type="button" className="btn" id="btn_add_client_trigger" onClick={onNew}><Ic n="plus" s={22} /><span>Новая рассрочка</span></button>}
       <nav aria-label="Разделы">
-        {atShops ? at('shops', 'shop', 'Магазины') : at('home', 'home', 'Главная')}
+        {atShops ? at('shops', 'shop', 'Магазины') : role !== 'cashier' && at('home', 'trend', 'Аналитика')}
         {at('clients', 'people', 'Клиенты')}
         {!atShops && at('cash', 'till', 'Касса')}
-        {role !== 'cashier' && at('analytics', 'trend', 'Аналитика')}
+        {atShops && at('analytics', 'trend', 'Аналитика')}
         {at('reports', 'chart', 'Отчёты')}
         {atShops ? at('users', 'staff', 'Логины') : !isStaff(role) && at('users', 'staff', 'Сотрудники')}
         {isStaff(role) && <button type="button" id="btn_password" onClick={onPassword}><Ic n="key" /><span>Мой пароль</span></button>}
@@ -98,7 +98,7 @@ export function More({ role, atShops, fresh, reads, who, shop, live, shut, shops
         <StackView d={d} />
       </section>
       <ul className="lst">
-        {role !== 'cashier' && at('trend', 'Аналитика', 'наценка, приход, кто принял', () => onTab('analytics'), 'tab_analytics')}
+        {atShops && at('trend', 'Аналитика', 'наценка, приход, кто принял', () => onTab('analytics'), 'tab_analytics')}
         {at('chart', 'Отчёты', staff ? 'файлы Excel' : 'файлы Excel, проверка остатков', () => onTab('reports'), 'tab_reports')}
         {!staff && !atShops && at('staff', 'Сотрудники', logins ? count(logins, 'логин', 'логина', 'логинов') + (role === 'manager' ? ' кроме вашего' : '') : 'кассир или только просмотр', () => onTab('users'), 'tab_users')}
         {plan && at('cal', 'Подписка', plan, () => onTab('plan'), 'tab_plan')}
@@ -133,7 +133,7 @@ export const LoadingPhone = ({ title, today, online }: { title: string; today: D
     <main aria-busy="true">
       <section className="blue day" style={unlit}>
         <StackView d={glass()} />
-        <h1 className="lab">Осталось собрать сегодня</h1>
+        <h1 className="lab">Остаток долга</h1>
         <span className="sk" style={{ width: 190, height: 44, margin: '14px 0' }} />
         <p className="shelf" role="status">{waiting(online)}</p>
       </section>
@@ -180,7 +180,7 @@ export const EmptyPhone = (p: { onNew?: () => void; onHelp: () => void }) => (
   <>
     <section className="blue day" style={unlit}>
       <StackView d={glass()} />
-      <h1 className="lab">Осталось собрать сегодня</h1>
+      <h1 className="lab">Остаток долга</h1>
       <p className="big">0<i> сом</i></p>
       <p className="pale">Договоров пока нет</p>
     </section>

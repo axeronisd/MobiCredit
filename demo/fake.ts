@@ -9,6 +9,7 @@ interface Query { col: string; where?: { field: string; value: unknown } }
 
 const demo = makeDemo(new Date());
 export const base: Record<string, Map<string, Rec>> = {
+  agreements: new Map(), // asked only in a build with the terms
   users: new Map(demo.users.map((u) => [u.id, u])),
   clients: new Map(demo.clients.map((c) => [c.id, c])),
   tenants: new Map(), billing: new Map(), settings: new Map(), // without server.ts every shop is free forever

@@ -73,6 +73,18 @@ export function marginOf(clients: ClientInstallment[]) {
   return { total, earned, expected: total - earned };
 }
 
+// What the schedule still brings: the rest of this month, the months after it, and in the last row, without a month, all that comes later.
+// What is already late is not here.
+export function aheadOf(clients: ClientInstallment[], now: Date, months = 6) {
+  const today = dayPlus(now), by = Array.from({ length: months + 1 }, (_, i) => ({ month: i < months ? new Date(today.getFullYear(), today.getMonth() + i, 1) : undefined, sum: 0 }));
+  for (const c of clients) if (c.totalRemaining > 0) for (const p of c.payments) {
+    const d = parseDot(p.date), at = (d.getFullYear() - today.getFullYear()) * 12 + d.getMonth() - today.getMonth();
+    if (p.status === 'pending' && d >= today) by[Math.min(at, months)].sum += p.amount;
+  }
+  while (by.length && !by.at(-1)!.sum) by.pop();
+  return by;
+}
+
 export function countsOf(clients: ClientInstallment[]) {
   const open = clients.filter((c) => c.totalRemaining > 0);
   return { all: clients.length, open: open.length, closed: clients.length - open.length, left: open.reduce((s, c) => s + c.totalRemaining, 0) };

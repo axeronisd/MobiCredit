@@ -1,6 +1,6 @@
 // Run: node tests/draft.test.ts  The form of a new contract: sums, schedule, what is missing
 import assert from 'node:assert/strict';
-import { checkDraft, contractOf, extraOf, newDraft, recount, sameContract, setDate, setKind, setSum, totalOf, type Draft } from '../src/draft.ts';
+import { checkDraft, checkLines, contractOf, extraOf, linesOf, newDraft, recount, sameContract, setDate, setKind, setSum, totalOf, withLines, type Draft } from '../src/draft.ts';
 import { contractTotal, balanceProblems } from '../src/report.ts';
 
 const now = new Date(2026, 11, 29, 15, 30);
@@ -66,5 +66,24 @@ const sent = contractOf(recount(full, now), 's', now);
 assert.ok(sameContract(sent, contractOf(recount(full, now), 's', new Date(2026, 11, 29, 16))));
 assert.ok(sameContract(sent, contractOf(recount({ ...full, phones: ['700000104', '555 000 304'] }, now), 's', now))); // spaces are not a change
 assert.ok(!sameContract(sent, contractOf(recount({ ...full, price: '43000' }, now), 's', now)));
+
+// Paid at once: only the rest goes into the instalments and takes the markup
+const part = contractOf(recount({ ...full, down: '12000' }, now), 's', now);
+assert.deepEqual([part.down, part.phonePrice, part.totalRemaining, contractTotal(part)], [12000, 30000, 34500, 34500]);
+assert.deepEqual([bad({ down: '42000' }), bad({ down: '50000' }), bad({ down: '41999' })], ['down', 'down', '']);
+assert.ok(!sameContract(sent, contractOf({ ...recount(full, now), down: '1' }, 's', now)));
+
+// The lines of the paper contract: empty ones are not written at all, a half-filled one is named and not lost
+assert.ok(!['down', 'address', 'job', 'guarantor', 'kin'].some((k) => k in sent));
+const paper = { address: ' Бишкек ', job: '', surety: 'Асанов Бакыт', suretyPhone: '0700 000 105', kin: [{ who: '', phone: '' }, { who: 'мама', phone: '555000306' }] };
+const signed = contractOf({ ...recount(full, now), ...paper }, 's', now);
+assert.deepEqual([signed.address, 'job' in signed, signed.guarantor, signed.kin], ['Бишкек', false, { name: 'Асанов Бакыт', phone: '+996 700 000 105' }, [{ who: 'мама', phone: '+996 555 000 306' }]]);
+assert.ok(!sameContract(sent, signed));
+assert.deepEqual(checkLines(paper), {});
+assert.deepEqual(Object.keys(checkLines({ ...paper, surety: ' ' })), ['surety']);
+assert.deepEqual(Object.keys(checkLines({ ...paper, suretyPhone: '700', kin: [{ who: 'брат', phone: '' }, { who: '', phone: '55' }] })), ['surety_phone', 'kin_phone_0', 'kin_phone_1']);
+// Changed in a ready contract: nothing else moves, and what was wiped out is gone
+assert.deepEqual(withLines(sent, linesOf(signed)), { ...sent, address: signed.address, guarantor: signed.guarantor, kin: signed.kin });
+assert.deepEqual(withLines(signed, linesOf()), sent);
 
 console.log('draft: ok');

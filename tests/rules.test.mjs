@@ -178,6 +178,24 @@ await ok('shop: create own contract', () => setDoc(doc(shopA.db, 'clients/cl-a2'
   await denied('spoiled: born with a payment history', make('cl-z', { paymentLog: [took('m1', 1, 72001, 'shopa')] }));
   await denied('spoiled: history is not a list', () => setDoc(doc(shopA.db, 'clients/cl-a2'), contract('cl-a2', 'usr-a', { paymentLog: 5 })));
   for (const [name, bad] of Object.entries({ 'phone is a number': { phone: 5 }, 'date is a number': { createdAt: 5 }, 'negative sum': { totalRemaining: -1 }, 'huge price': { phonePrice: 1e12 }, '121 payments': { payments: Array(121).fill(sched('pending')[0]) } })) await denied(`spoiled: ${name}`, make('cl-z', bad));
+  // The lines of the paper contract: any of them or none; a wrong one would break the page of the contract
+  const paper = { down: 5000, address: 'Бишкек', job: 'рынок', guarantor: { name: 'Асанов', phone: '+996 700 000 105' }, kin: [{ who: 'мама', phone: '+996 555 000 306' }, { who: 'брат', phone: '+996 555 000 307' }] };
+  await ok('paper: a contract with all its lines', make('cl-p', paper));
+  await ok('paper: a guarantor without a phone', make('cl-p2', { guarantor: { name: 'Асанов' }, kin: [] }));
+  await ok('paper: added to a contract that had none', () => setDoc(doc(shopA.db, 'clients/cl-a2'), contract('cl-a2', 'usr-a', paper)));
+  await ok('paper: wiped out again', () => setDoc(doc(shopA.db, 'clients/cl-a2'), contract('cl-a2', 'usr-a')));
+  await ok('paper: the cashier takes a payment', () => setDoc(doc(cashA.db, 'clients/cl-p'), contract('cl-p', 'usr-a', { ...paper, totalRemaining: 60000, payments: sched('paid'), paymentLog: [logEntry()] })));
+  await denied('paper: the cashier changes the address', () => setDoc(doc(cashA.db, 'clients/cl-p'), contract('cl-p', 'usr-a', { ...paper, address: 'Ош', paymentLog: [logEntry({ cancelledAt: '2026-12-10T10:05:00.000Z', cancelledBy: 'casha' })] })));
+  const undone = { ...paper, paymentLog: [logEntry({ cancelledAt: '2026-12-10T10:05:00.000Z', cancelledBy: 'casha' })] };
+  await ok('paper: the cashier cancels it, the longest way through the rules', () => setDoc(doc(cashA.db, 'clients/cl-p'), contract('cl-p', 'usr-a', undone)));
+  await ok('paper: and takes it once more', () => setDoc(doc(cashA.db, 'clients/cl-p'), contract('cl-p', 'usr-a', { ...undone, totalRemaining: 60000, payments: sched('paid'), paymentLog: [...undone.paymentLog, logEntry({ id: 'pay-2' })] })));
+  await denied('paper: another shop writes it', () => setDoc(doc(shopB.db, 'clients/cl-p2'), contract('cl-p2', 'usr-a', paper)));
+  for (const [name, bad] of Object.entries({
+    'down is a text': { down: '5' }, 'down below zero': { down: -1 }, 'address is a number': { address: 5 }, 'endless address': { address: 'x'.repeat(201) }, 'job is a list': { job: [] },
+    'guarantor is a text': { guarantor: 'x' }, 'guarantor without a name': { guarantor: { phone: '1' } }, 'guarantor with more fields': { guarantor: { name: 'x', inn: '1' } }, 'guarantor phone is a number': { guarantor: { name: 'x', phone: 5 } },
+    'kin is a text': { kin: 'x' }, 'three of the kin': { kin: Array(3).fill(paper.kin[0]) }, 'kin without a phone': { kin: [{ who: 'x' }] }, 'the second of the kin is a number': { kin: [paper.kin[0], 5] },
+  })) await denied(`paper: ${name}`, make('cl-z', bad));
+  for (const id of ['cl-p', 'cl-p2']) await deleteDoc(doc(shopA.db, 'clients', id)); // the counts below know nothing about them
 }
 await denied('shop: staff profile with extra fields', () => setDoc(doc(shopA.db, 'users/newstaff4'), { ...profile('newstaff4', 'x6', 'viewer', 'usr-a'), note: 'x'.repeat(1000) }));
 await denied('shop: read other shop contract', () => getDoc(doc(shopA.db, 'clients/cl-b')));

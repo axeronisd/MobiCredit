@@ -19,6 +19,12 @@ export interface ClientInstallment {
   totalRemaining: number;
   payments: Payment[];
   createdAt?: string; // ISO timestamp
+  // Строки бумажной расписки; у прежних договоров их нет
+  down?: number; // начальный взнос: он уже вычтен из phonePrice
+  address?: string;
+  job?: string;
+  guarantor?: { name: string; phone?: string };
+  kin?: { who: string; phone: string }[]; // дополнительные номера
   paymentLog?: PaymentLogEntry[]; // принятые платежи, по порядку; отменённые остаются с отметкой
 }
 
