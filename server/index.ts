@@ -36,7 +36,7 @@ const hash = (text: string) => createHash('sha256').update(text).digest('hex').s
 // How many free days a new shop gets: settings/signup in the base, so the admin changes it without a release
 async function settings() {
   const s = (await admin().db.doc('settings/signup').get()).data();
-  return { launched: !!s, open: s?.open === true, trialDays: (s?.trialDays ?? 3) as number, graceDays: (s?.graceDays ?? 3) as number };
+  return { launched: !!s, open: s?.open === true, trialDays: (s?.trialDays ?? 30) as number, graceDays: (s?.graceDays ?? 3) as number };
 }
 
 // ---- limits: one counter document per key, closed for the browser by the rules

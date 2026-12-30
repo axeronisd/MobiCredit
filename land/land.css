@@ -1,0 +1,64 @@
+/* The page for newcomers (Land.tsx). It is in index.html for everybody, .land on <html> shows it instead of the program */
+html:not(.land) #land,.land #root{display:none}
+.shut #land .only,.shut #land .free,.nofree #land .free,.nofree #land .ifree,html:not(.nofree) #land .nfree{display:none}
+#land{background:#fff;overflow-x:clip}
+#land h1,#land h2{font-weight:700;letter-spacing:-.035em;line-height:1.08;text-wrap:balance}
+#land p{text-wrap:pretty}
+.lin{width:100%;max-width:1200px;margin:0 auto;padding:0 20px}
+/* fixed to the top edge and blue: so is the strip with the clock on an iPhone */
+.lbar{position:sticky;top:0;z-index:3;background:var(--blue);color:#fff}
+.lbar>div{display:flex;align-items:center;gap:10px;max-width:1200px;height:64px;margin:0 auto;padding:0 20px;font-size:20px;letter-spacing:-.02em}
+.lbar b{flex:1;font-weight:700} .lbar .mark{fill:#fff;stroke:#fff} .lbar .btn{min-height:44px;padding:0 18px} .lbar :focus-visible{outline-color:#fff}
+.lbar .btn.line{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.6);background:none}
+
+.lhero{--fade:linear-gradient(var(--blue),rgba(10,70,220,0) 180px);--light:92% 46% at 100% 78%}
+.lhero .lin{display:grid;gap:36px;padding-top:20px}
+.lsay h1{font-size:clamp(35px,10.6vw,44px);margin:10px 0 14px} .lsay>p{font-size:18px;line-height:1.45}
+.lsay .btn{margin-top:24px} .free{margin-top:12px;text-align:center;font-size:16px!important} .free b{font-weight:600}
+.lsay .lnk{display:flex;margin-top:4px}
+.lpic{position:relative;height:392px} .lwide{display:none}
+.lphone{position:absolute;left:50%;top:0;width:min(292px,84%);height:auto;margin-left:calc(min(292px,84%)/-2);border:7px solid #071034;border-radius:42px;background:#fff;box-shadow:0 0 0 1.5px rgba(160,200,255,.5),0 30px 60px -10px rgba(3,20,90,.55)}
+
+.lscr{display:grid;gap:44px;padding-top:56px}
+.lscr article>div{height:386px;padding:26px 26px 0;border-radius:var(--r1);background:var(--ice);overflow:hidden}
+.lscr img{width:100%;max-width:340px;height:auto;margin:0 auto;border-radius:24px;box-shadow:0 18px 40px -16px rgba(11,45,140,.32)}
+.lscr h2,.lask h2,.lend h2{font-size:30px} .lscr h2{font-size:26px;margin:20px 0 8px;letter-spacing:-.03em} .lscr p{font-size:17px;color:var(--mut)}
+
+.lfact{display:grid;gap:22px;padding-top:52px;padding-bottom:56px}
+.lfact li{display:flex;gap:16px} .lfact .ic{color:var(--blue);margin-top:1px} .lfact b{font-size:18px} .lfact p{color:var(--mut)}
+
+.lprice{display:grid;gap:26px;padding:30px 24px 26px;border-radius:var(--r1);--light:120% 20% at 50% 106%} /* the light lies under the button: white words on it are hard to read */
+.lprice h2{font-size:33px;margin-bottom:10px} .lprice dl{margin-top:18px}
+.lprice dl>div{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:72px;padding:10px 0;border-top:1px solid rgba(170,206,255,.4)}
+.lprice dt{font-size:17px;color:#fff} .lprice small{display:block;font-size:15px;color:var(--pale)} .lprice dd{font-size:28px;font-weight:700;letter-spacing:-.035em;white-space:nowrap}
+.lprice li{display:flex;gap:12px;line-height:1.4} .lprice li+li{margin-top:12px} .lprice li .ic{color:var(--okl);margin-top:1px} .lprice .btn{margin-top:26px}
+
+.lask{padding-top:60px} .lask>div{margin-top:14px}
+.lask details+details{border-top:1px solid var(--line)}
+.lask summary{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px;padding:12px 0;font-weight:600;font-size:18px;line-height:1.3;cursor:pointer;list-style:none;border-radius:8px} .lask summary::-webkit-details-marker{display:none}
+.lask summary .ic{color:var(--blue);transition:transform .2s} .lask [open] summary .ic{transform:rotate(180deg)}
+.lask details p{padding:0 34px 20px 0;color:var(--mut);max-width:62ch} .lask p a{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+
+.lend{padding-top:60px;text-align:center} .lend .mut{margin:10px 0 22px;font-size:17px}
+.lfoot{display:flex;flex-wrap:wrap;gap:0 22px;margin-top:52px;padding-top:14px;padding-bottom:calc(26px + env(safe-area-inset-bottom))} .lfoot::before{content:"";flex:0 0 100%;border-top:1px solid var(--line);margin-bottom:10px}
+.lfoot a{display:inline-flex;align-items:center;min-height:44px;font-weight:500} .lfoot p{flex:0 0 100%;margin-top:8px;font-size:14px;color:var(--mut)}
+@media (hover:hover){.lfoot a:hover{text-decoration:underline;text-underline-offset:4px}}
+
+@media (min-width:700px){
+  .lscr{grid-template-columns:repeat(3,minmax(0,1fr));gap:22px} .lscr article>div{padding:20px 20px 0;height:300px} .lscr h2{font-size:22px}
+  .lfact{grid-template-columns:1fr 1fr} .lsay .btn,.lend .btn{width:auto;min-width:280px;display:inline-flex} .lsay .free{text-align:left} .lsay .lnk{justify-content:flex-start;width:max-content;padding:0}
+}
+@media (min-width:1000px){
+  .lin,.lbar>div{padding-inline:40px} .lbar>div{height:72px}
+  .lhero .lin{grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:56px;padding-top:44px;min-height:min(640px,calc(100svh - 72px))}
+  .lhero{--light:58% 88% at 96% 60%;--fade:linear-gradient(var(--blue),rgba(10,70,220,0) 120px)}
+  .lsay{align-self:center;padding-bottom:60px} .lsay h1{font-size:clamp(46px,4.9vw,60px);margin:14px 0 18px} .lsay>p{font-size:19px}
+  .lpic{height:auto} .lwide{display:block;position:absolute;left:180px;top:34px;width:820px;max-width:none;height:auto;border-radius:22px;box-shadow:0 0 0 1px rgba(160,200,255,.4),0 40px 80px -20px rgba(3,20,90,.6)}
+  .lphone{left:0;top:118px;width:252px;margin:0}
+  .lscr{gap:32px;padding-top:80px} .lscr article>div{height:380px;padding:30px 30px 0} .lscr h2{font-size:26px}
+  .lfact{grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;padding-top:64px;padding-bottom:80px} .lfact li{display:block} .lfact .ic{margin-bottom:12px} .lfact b{font-size:17px}
+  .lprice{grid-template-columns:1fr 1fr;gap:72px;padding:52px 56px;--light:44% 44% at 76% 112%} .lprice h2{font-size:42px} .lprice dd{font-size:34px} .lprice ul{padding-top:6px} .lprice li{font-size:17px}
+  .lask{display:grid;grid-template-columns:320px minmax(0,1fr);gap:60px;padding-top:88px} .lask h2,.lend h2{font-size:38px} .lask>div{margin:-10px 0 0}
+  .lend{padding-top:88px}
+}
+@media (max-width:350px){.lbar b{font-size:18px} .lsay h1{font-size:32px} .lscr article>div{height:324px;padding:20px 18px 0} .lprice{padding-inline:18px} .lprice h2{font-size:29px}}

@@ -2,6 +2,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {documents} from './legal/build.ts';
+import {land} from './land/build.ts';
 import base from './firebase-applet-config.json' with { type: 'json' };
 import rules from './firebase.json' with { type: 'json' };
 import address from './site.json' with { type: 'json' };
@@ -11,8 +12,8 @@ if (rules.firestore[0].database !== base.firestoreDatabaseId) throw new Error('Ð
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), documents(process.env)],
-    define: { 'import.meta.env.VITE_SITE': JSON.stringify(address.site) },
+    plugins: [react(), documents(process.env), land(process.env)],
+    define: { 'import.meta.env.VITE_SITE': JSON.stringify(address.site), 'import.meta.env.VITE_OLD': JSON.stringify(address.old) },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

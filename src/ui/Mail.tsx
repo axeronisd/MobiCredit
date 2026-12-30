@@ -15,8 +15,8 @@ const badPassword = (e: any) => ['auth/invalid-credential', 'auth/wrong-password
 export function Mail({ login, onClose, onAgain, onSaid }: { login: string; onClose: () => void; onAgain: (who: string) => void; onSaid: (text: string) => void }) {
   const [user] = useState(auth.currentUser), [at] = useState(user && realEmail(user)), google = user && !at ? mailOf(user) : null; // `at`: before the letter was opened
   const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [wrong, setWrong] = useState<{ email?: string; password?: string }>({}), [fail, setFail] = useState('');
-  const [busy, setBusy] = useState<'' | 'mail' | 'google'>(''), [step, setStep] = useState<'form' | 'sent' | 'mail' | 'google'>('form'), [sent, setSent] = useState({ at: 0, n: 0 }), [linked, setLinked] = useState('');
-  const left = useLeft(sent.at), sure = useRef(''); // the password that has already fitted
+  const [busy, setBusy] = useState<'' | 'mail' | 'google'>(''), [step, setStep] = useState<'form' | 'sent' | 'mail'>('form'), [sent, setSent] = useState({ at: 0, n: 0 });
+  const left = useLeft(sent.at);
   const name = at ? '' : login;
 
   const send = async () => {
@@ -46,12 +46,10 @@ export function Mail({ login, onClose, onAgain, onSaid }: { login: string; onClo
     setBusy('google');
     setFail('');
     try {
-      // The browser opens a window only right after a press, so a repeated press does not wait for the server
-      if (sure.current !== password) { await confirm(user, password); sure.current = password; }
-      setLinked(mailOf((await addGoogle(user)).user) ?? '');
-      setStep('google');
+      await confirm(user, password);
+      await addGoogle(user); // the page goes away; back, App says how it went
     } catch (e: any) {
-      if (badPassword(e) && sure.current !== password) { setWrong({ password: WRONG }); document.getElementById('mail_password')?.focus(); }
+      if (badPassword(e)) { setWrong({ password: WRONG }); document.getElementById('mail_password')?.focus(); }
       else { const t = googleTrouble(e); if (t) console.error('Google not linked', e); setFail(t === 'browser' ? 'В этом браузере Google не откроется. Откройте сайт в Chrome или Safari.' : t); }
     } finally { setBusy(''); }
   };
@@ -76,14 +74,14 @@ export function Mail({ login, onClose, onAgain, onSaid }: { login: string; onClo
     return () => { live = false; clearInterval(t); document.removeEventListener('visibilitychange', look); removeEventListener('focus', look); };
   }, [step]);
 
-  if (step === 'mail' || step === 'google') {
-    const g = step === 'google', title = g ? 'Google привязан' : 'Почта добавлена', done = g ? onClose : () => onAgain(name || email.trim());
+  if (step === 'mail') {
+    const title = 'Почта добавлена', done = () => onAgain(name || email.trim());
     return (
       <Sheet key="done" label={title} className="form" onClose={done}>
         <SheetHead title={title} art={<span className="ok lg2" aria-hidden="true"><Ic n="check" /></span>} onClose={done} />
-        <dl className="give" id="mail_done"><div><dt>Почта</dt><dd className="s4"><Site email={g ? linked : email.trim()} /></dd></div>{name && <div><dt>Логин, работает как раньше</dt><dd className="s4">{name}</dd></div>}</dl>
-        <p className="mut sm">{g ? 'Забудете пароль, войдёте через Google.' : `Нужно войти ещё раз, ${name ? `логин и${NB}пароль прежние` : 'пароль прежний'}.`}</p>
-        <button type="button" className="btn xl" id="btn_mail_done" data-first onClick={done}>{g ? 'Готово' : 'Войти ещё раз'}</button>
+        <dl className="give" id="mail_done"><div><dt>Почта</dt><dd className="s4"><Site email={email.trim()} /></dd></div>{name && <div><dt>Логин, работает как раньше</dt><dd className="s4">{name}</dd></div>}</dl>
+        <p className="mut sm">Нужно войти ещё раз, {name ? `логин и${NB}пароль прежние` : 'пароль прежний'}.</p>
+        <button type="button" className="btn xl" id="btn_mail_done" data-first onClick={done}>Войти ещё раз</button>
       </Sheet>
     );
   }

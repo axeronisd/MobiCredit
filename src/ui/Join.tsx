@@ -94,10 +94,10 @@ export function Join(props: JoinProps) {
 
 // The admin has closed registration, and the person came by an old link or in the middle of it
 const Closed = ({ p }: { p: JoinProps }) => (
-  <Frame p={p} step={0} onBack={() => p.onLogin()} onSubmit={p.onDemo}>
-    <h1>Новые магазины пока не{NB}открываем</h1>
-    <p className="tx4">Загляните позже. Как всё устроено, видно в демо.</p>
-    <button className="btn xl" id="btn_join_demo">Посмотреть демо</button>
+  <Frame p={p} step={0} onBack={() => p.onLogin()} onSubmit={p.ways ? p.onDemo : () => location.reload()}>
+    <h1>{p.ways ? <>Новые магазины пока не{NB}открываем</> : 'Сервер не отвечает'}</h1>
+    <p className="tx4">{p.ways ? 'Загляните позже. Как всё устроено, видно в демо.' : 'Проверьте интернет и попробуйте ещё раз.'}</p>
+    <button className="btn xl" id={p.ways ? 'btn_join_demo' : 'btn_join_again'}>{p.ways ? 'Посмотреть демо' : 'Попробовать ещё раз'}</button>
     <HaveShop onLogin={() => p.onLogin()} />
   </Frame>
 );

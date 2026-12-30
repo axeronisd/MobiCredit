@@ -20,7 +20,7 @@ globalThis.fetch = (input, init) => {
 };
 await server.fetch(new Request(`${SITE}/api/ways`));
 const db = getFirestore((await import('../firebase-applet-config.json', { with: { type: 'json' } })).default.firestoreDatabaseId);
-await db.doc('settings/signup').set({ open: true, trialDays: 3, graceDays: 3 });
+await db.doc('settings/signup').set({ open: true, trialDays: 30, graceDays: 3 });
 
 let passed = 0, apps = 0;
 const check = async (name, f) => { try { await f(); passed++; } catch (e) { console.error(`FAIL  ${name}\n`, e); process.exitCode = 1; } };

@@ -65,7 +65,7 @@ await check('one sign-in moves once, counted from the moment the new page is ins
   assert.equal((await arrive(second.code)).status, 200); assert.equal((await arrive(second.code, NEW, true)).token, undefined); assert.ok(await state());
   assert.equal((await arrive(second.code)).status, 410);
   assert.deepEqual(await leave(token), { status: 200, cors: OLD, moved: true, forget: false });
-  await db.doc('settings/signup').set({ open: false, trialDays: 3, graceDays: 3 }); // emails and Google are on: no way back
+  await db.doc('settings/signup').set({ open: false, trialDays: 30, graceDays: 3 }); // emails and Google are on: no way back
   assert.equal((await leave(token)).forget, true);
   await new Promise((r) => setTimeout(r, 1100));
   await web.signInWithEmailAndPassword(q.a, q.email, 'mc-1234'); assert.ok((await leave(await q.token())).code); // another sign-in of the same login

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { ClientInstallment, PaymentLogEntry, UserAccount } from './types';
 import { contractStatus } from './report';
 import { isReadable, applyPayment, undoPayment, editContract, dueWithin, sortClients, SORT_LABEL, SortMode } from './contract';
@@ -10,7 +10,7 @@ import { type ContactNote, type Feedback } from './notes';
 import { markRead, sendFeedback, writePromise, writeReminder } from './contacts';
 import { contractOf, newDraft, sameContract, withLines, type Draft } from './draft';
 import { isLegacy, isStaffRole, migrateLegacyAccount, tenantOf } from './accounts';
-import { Ask, Ic, Mini, NotesCtx, Sheet, StackDefs, useWide, type Question } from './ui/parts';
+import { Ask, Ic, Mark, Mini, NotesCtx, Sheet, StackDefs, useWide, type Question } from './ui/parts';
 import { Login } from './ui/Login';
 import { HomeEmpty, Picker } from './ui/Home';
 import { Analytics } from './ui/Analytics';
@@ -33,12 +33,13 @@ import { collection, doc, onSnapshot, query, where, getDoc, getDocs } from 'fire
 import { onAuthStateChanged, signInWithCustomToken, signInWithEmailAndPassword, signOut, type OAuthCredential, type User } from 'firebase/auth';
 import { db, auth, changeContract, createContract, removeForGood, SaveError, loginToEmail, authPassword } from './firebase';
 import { cameCode, cameLogin, cameOver, goBack, SITE } from './move';
-import { api, ApiError, enter, enterWithGoogle, googleTrouble, inApp, joinGoogle, mailOf, noAnswer, realEmail, stepOf, tooOften } from './account';
+import { api, ApiError, cameGoogle, enter, enterWithGoogle, fromGoogle, googleTrouble, inApp, joinGoogle, mailOf, noAnswer, realEmail, stepOf, tooOften } from './account';
 import { useTenants } from './tenants';
 import { termOf, today as bishkek, type Tenant } from './term';
 import { lastWays, serverNow, useWays } from './ways';
 import { useFreshPage } from './fresh';
 import { hasIcon, iconStands } from './icon';
+import { cameLand, fillLand, showLand, wantsLand } from './land';
 import { accept, agreementOf, EDITION, RELEASE, type Agreement } from './legal';
 import { justMoved, linesOpen, windowFor, type Seen } from './news';
 
@@ -118,6 +119,8 @@ export default function App() {
   const [join, setJoin] = useState<{ user: User | null; step: 'signup' | 'mail' | 'new' } | null>(null);
   const [google, setGoogle] = useState<OAuthCredential | null>(null); // came through Google just now
   const [aside, setAside] = useState<'forgot' | 'app' | null>(null); // a window over the sign-in
+  const arriving = useRef(true); // until it is known who is here
+  const [land, setLand] = useState(cameLand); // the page about the service instead of the sign-in
   const switching = useRef(false); // from an empty Google account to the old shop: the steps in between are not shown
 
   const wide = useWide();
@@ -182,9 +185,50 @@ export default function App() {
   const [ways, asking] = useWays(online), newer = useFreshPage();
   // Brought beforehand, so that "Создать магазин" opens at once even on a slow line
   useEffect(() => { if (ways?.launched && !currentUser) import('./ui/Join').catch(() => {}); }, [ways?.launched, !currentUser]);
+  useLayoutEffect(() => { if (cameLand) showLand(land); }, [land]);
+  useEffect(() => { if (land) showLand(true); }, [land]); // once more: the sign-in, on leaving, has painted the strip with the clock white
+  useEffect(() => { if (land && !asking) fillLand(ways); }, [land, asking, ways]);
+  useEffect(() => {
+    if (!cameLand) return;
+    const walk = (search: string) => {
+      const to = new URLSearchParams(search);
+      setLand(wantsLand(search) && (!auth.currentUser || to.has('about')));
+      if (auth.currentUser) return;
+      setJoin(to.has('new') ? { user: null, step: 'signup' } : null);
+      setHelpOut(to.has('help'));
+    };
+    const press = (e: MouseEvent) => {
+      const link = (e.target as Element).closest<HTMLAnchorElement>('a[href^="/?"]');
+      if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      history.pushState(null, '', link.getAttribute('href'));
+      walk(link.search);
+      scrollTo(0, 0);
+    };
+    const back = () => walk(location.search);
+    addEventListener('click', press);
+    addEventListener('popstate', back);
+    return () => { removeEventListener('click', press); removeEventListener('popstate', back); };
+  }, []);
   const [dataLoadError, setDataLoadError] = useState(false);
   const [dataRetry, setDataRetry] = useState(0);
   const tenants = useTenants(currentUser, dataRetry);
+
+  // Back from Google. Whoever has signed in is already on the way through the listener below, this is only what it does not know
+  useEffect(() => {
+    if (cameGoogle) fromGoogle(auth).then((back) => {
+      if (back?.linked) tell('Google привязан', `${mailOf(back.user)}. Забудете пароль, войдёте через Google.`);
+      else if (back) setGoogle(back.credential);
+      else if (!auth.currentUser) setLoginError('Google не подтвердил вход. Нажмите ещё раз.');
+    }, (e) => {
+      console.error('Google has not let in', e);
+      const trouble = googleTrouble(e);
+      if (trouble === 'browser') setAside('app');
+      else if (trouble && auth.currentUser) tell('Google не привязался', trouble);
+      else setLoginError(trouble || null);
+    });
+  }, []);
+  useEffect(() => { if (authReady) arriving.current = false; }, [authReady]);
 
   useEffect(() => {
     let active = true;
@@ -207,7 +251,7 @@ export default function App() {
           }
         }
         setCurrentUser(null);
-        setJoin((j) => j && { user: null, step: 'signup' });
+        setJoin((j) => ((j || (arriving.current && came.has('new'))) ? { user: null, step: 'signup' } : null)); // "/?new" is a link straight to a new shop
         setGoogle(null);
         setProfileLoadError(false);
         setAuthReady(true);
@@ -215,6 +259,7 @@ export default function App() {
       }
 
       moveCode.current = null; // whoever is signed in here stays, also after the move has just worked
+      setLand((on) => on && came.has('about'));
       setMoveTrouble(null);
       setAuthReady(false);
       setProfileLoadError(false);
@@ -234,6 +279,7 @@ export default function App() {
           if (profile.tenantId) {
             setCurrentUser(profile);
             setJoin(null);
+            if (!wantsLand()) history.replaceState(null, '', location.pathname);
             setLoginNote(null);
             setAuthReady(true);
             return;
@@ -535,7 +581,7 @@ export default function App() {
   const handleGoogle = async (): Promise<string | null> => {
     if (inApp()) { setAside('app'); return null; }
     try {
-      setGoogle((await enterWithGoogle(auth)).credential); // the listener takes it from here
+      await enterWithGoogle(auth); // the page goes away and comes back signed in
       return null;
     } catch (e) {
       const trouble = googleTrouble(e);
@@ -993,13 +1039,16 @@ export default function App() {
   );
 
   const screen = () => {
+    if (land && !currentUser) return null;
+    const wait = <main className="mc boot" role="status"><Mark s={44} />{cameGoogle && arriving.current && <p>Входим через Google…</p>}</main>;
+    if (join && !join.user && asking) return wait;
     if (join && !profileLoadError) {
       return (
         <Join wide={wide} ways={ways} user={join.user} step={join.step} google={google} onGoogle={handleGoogle} onOldShop={handleOldShop} onLogin={leaveJoin} onOpened={handleOpened}
           onAgain={(who, pass) => enter(auth, who, pass)} onForgot={(who) => { leaveJoin(who); setAside('forgot'); }} onDemo={openDemo} onDone={handleOpenedShop} />
       );
     }
-    if (!authReady) return null;
+    if (!authReady) return wait;
     if (profileLoadError) {
       return <Trouble title="Не удалось загрузить профиль" text={`${SILENT} Пароль вводить заново не нужно.`} onRetry={() => { setAuthReady(false); setProfileRetry((n) => n + 1); }} onExit={() => { setProfileLoadError(false); handleLogout(); }} />;
     }

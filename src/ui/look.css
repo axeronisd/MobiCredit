@@ -177,6 +177,7 @@
 .enter>.lnk{justify-self:center;margin-top:2px} .quiet{display:flex;justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:4px;margin-top:2px} .quiet .lnk{color:var(--ink);padding:0}
 
 /* ---- загрузка ---- */
+.boot{display:grid;place-content:center;justify-items:center;gap:16px;min-height:100vh;min-height:100svh;color:var(--mut);animation:late .3s .4s both}
 .sk{display:block;border-radius:10px;background:rgba(255,255,255,.2)} .skr{display:flex;align-items:center;gap:14px;height:66px;padding:0 4px} .skr>span:nth-child(2){flex:1;display:grid;gap:8px} .skr i{height:14px;border-radius:7px;background:var(--ice2)} .skr .sq{width:40px;height:42px;border-radius:12px;background:var(--ice2)}
 .spin{width:18px;height:18px;border-radius:50%;border:3px solid #a9b3cb;border-top-color:#5f6985;animation:sp .8s linear infinite} @keyframes sp{to{transform:rotate(1turn)}}
 

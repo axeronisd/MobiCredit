@@ -1,6 +1,6 @@
 // Run: node tests/legal.test.ts  The terms and the policy: every blank filled, nothing published half-filled
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { documents } from '../legal/build.ts';
 
 const all = { LEGAL_NAME: 'ИП <Проба> & Ко', LEGAL_INN: '111', LEGAL_REG: '222', LEGAL_ADDRESS: 'Бишкек', LEGAL_EMAIL: 'a@b.kg', SUPPORT_WHATSAPP: '+996 700 000 001' };
@@ -27,4 +27,9 @@ for (const [name, html] of Object.entries(files)) {
 assert.ok(files['terms.html'].includes('href="/terms-' + last + '.html"'));
 
 assert.throws(() => build({ ...all, LEGAL_REG: ' ' }), /LEGAL_REG/); // the site stays as it was
+
+// Shops that accepted the edition named in src/legal.ts are not asked again: it is a published one, and every later one says so
+const asks = readFileSync(new URL('../src/legal.ts', import.meta.url), 'utf8').match(/ASKS = '([\d-]+)'/)![1];
+assert.ok(days.includes(asks));
+for (const d of days.filter((d) => d > asks)) assert.ok(files[`terms-${d}.html`].includes('принимать условия заново не нужно'), d);
 console.log('legal: ok');

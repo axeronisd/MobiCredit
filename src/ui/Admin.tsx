@@ -96,7 +96,7 @@ export function ShopTerm({ name, tenant, by, onSaid, onClose }: { name: string; 
 
 // The key says "not opened yet" until it is saved for the first time: without it the site has no email sign-in at all
 export function NewShops({ ways, onSaid, onClose }: { ways: Ways | null; onSaid: (text: string) => void; onClose: () => void }) {
-  const [was, setWas] = useState<'loading' | 'none' | 'set' | 'fail'>('loading'), [open, setOpen] = useState<'on' | 'off'>('off'), [free, setFree] = useState('3'), [spare, setSpare] = useState('3');
+  const [was, setWas] = useState<'loading' | 'none' | 'set' | 'fail'>('loading'), [open, setOpen] = useState<'on' | 'off'>('off'), [free, setFree] = useState('30'), [spare, setSpare] = useState('3');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), ref = doc(db, 'settings', 'signup');
   useEffect(() => {
     getDoc(ref).then((s) => {

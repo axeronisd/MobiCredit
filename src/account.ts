@@ -1,9 +1,9 @@
 // Ways into the service: a login given out by a shop or the admin, a real email with a password, Google.
 // Letters, Google and password reset are done by Firebase; a new shop is made by the server (server/index.ts).
 import {
-  browserPopupRedirectResolver, createUserWithEmailAndPassword, EmailAuthProvider, GoogleAuthProvider, linkWithCredential, linkWithPopup,
+  createUserWithEmailAndPassword, EmailAuthProvider, getRedirectResult, GoogleAuthProvider, linkWithCredential, linkWithRedirect,
   reauthenticateWithCredential, sendEmailVerification, sendPasswordResetEmail, signInWithCustomToken, signInWithEmailAndPassword,
-  signInWithPopup, updatePassword, verifyBeforeUpdateEmail, type Auth, type User,
+  signInWithRedirect, updatePassword, verifyBeforeUpdateEmail, type Auth, type User,
 } from 'firebase/auth';
 import liveConfig from '../firebase-applet-config.json' with { type: 'json' };
 
@@ -98,22 +98,29 @@ export async function letterOpened(user: User) {
 }
 export const sendReset = (auth: Auth, email: string) => sendPasswordResetEmail(auth, email.trim(), home('pass'));
 
-// ---- Google. Its scripts are loaded only on this press, so the start of the site stays fast.
+// ---- Google. The page itself goes there and comes back. A window beside it was opened only after Google's scripts had come,
+// and by then an iPhone or a slow line had blocked it; opened from the home screen icon it could not answer at all.
 const provider = () => { const g = new GoogleAuthProvider(); g.setCustomParameters({ prompt: 'select_account' }); return g; };
-export async function enterWithGoogle(auth: Auth) {
-  const result = await signInWithPopup(auth, provider(), browserPopupRedirectResolver);
-  return { user: result.user, credential: GoogleAuthProvider.credentialFromResult(result) };
+// Never ends well: either the page is gone, or this is the way back. "Back" from Google may bring the page as it was left.
+const away = (left: Promise<never>) => Promise.race([left, new Promise<never>((_, no) => {
+  addEventListener('pageshow', (e) => { if (e.persisted) no({ code: 'auth/user-cancelled' }); }, { once: true });
+})]);
+export const enterWithGoogle = (auth: Auth) => away(signInWithRedirect(auth, provider()));
+export const addGoogle = (user: User) => away(linkWithRedirect(user, provider()));
+// Is this page the one Google sends back to. Firebase takes its own mark away as soon as it starts, so this is read before.
+export const cameGoogle = Object.keys(globalThis.sessionStorage ?? {}).some((k) => k.startsWith('firebase:pendingRedirect'));
+export async function fromGoogle(auth: Auth) {
+  const result = await getRedirectResult(auth);
+  return result && { user: result.user, linked: result.operationType === 'link', credential: GoogleAuthProvider.credentialFromResult(result) };
 }
-// Empty when the person has just closed the window; 'browser' when Google cannot be opened in this browser at all
+// Empty when the person has just gone back; 'browser' when Google cannot be opened in this browser at all
 export const googleTrouble = (e: any): string =>
-  ['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'].includes(e?.code) ? '' :
+  ['auth/user-cancelled', 'auth/redirect-cancelled-by-user'].includes(e?.code) ? '' :
   ['auth/operation-not-supported-in-this-environment', 'auth/web-storage-unsupported'].includes(e?.code) ? 'browser' :
-  e?.code === 'auth/popup-blocked' ? 'Браузер не дал открыть окно Google. Нажмите ещё раз.' :
   e?.code === 'auth/credential-already-in-use' ? 'Этот Google уже привязан к другому магазину. Выберите другой.' :
   noAnswer(e) ? 'Нет связи с сервером. Проверьте интернет.' :
   tooOften(e) ? 'Слишком много попыток. Подождите пару минут.' :
   'Google сейчас не отвечает. Войдите с паролем или попробуйте позже.';
-export const addGoogle = (user: User) => linkWithPopup(user, provider(), browserPopupRedirectResolver);
 // "I already have a shop" after Google made an empty account: give the empty one up, sign in as before, add Google there.
 // The password is tried first: a wrong one must leave everything as it was.
 export async function joinGoogle(auth: Auth, empty: User, credential: NonNullable<ReturnType<typeof GoogleAuthProvider.credentialFromResult>>, who: string, password: string) {

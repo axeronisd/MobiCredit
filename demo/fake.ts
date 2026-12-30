@@ -117,9 +117,10 @@ export const sendEmailVerification = (u: User) => letter(() => { u.emailVerified
 export const verifyBeforeUpdateEmail = (u: User, email: string) => letter(() => { Object.assign(u, { email, emailVerified: true }); logins.set(email.toLowerCase(), u.uid); });
 export const sendPasswordResetEmail = async () => { await reach(); say('Письмо в пробе не уходит. Здесь подойдёт любой пароль.'); };
 const GOOGLE = { providerId: 'google.com', email: 'vash.google@gmail.com' };
-export const signInWithPopup = async (a: Auth) => { await reach(); enter(a, person('google-1', GOOGLE.email, GOOGLE.providerId)); return { user: a.currentUser! }; };
-export const linkWithPopup = async (u: User) => { await reach(); u.providerData.push(GOOGLE); return { user: u }; };
-export const linkWithCredential = linkWithPopup;
+export const signInWithRedirect = async (a: Auth) => { await reach(); enter(a, person('google-1', GOOGLE.email, GOOGLE.providerId)); };
+export const linkWithRedirect = async (u: User) => { await reach(); u.providerData.push(GOOGLE); say('На сайте здесь откроется Google. В пробе считаем, что он привязан.'); };
+export const linkWithCredential = async (u: User) => { await linkWithRedirect(u); return { user: u }; };
+export const getRedirectResult = async () => null;
 export const signInWithCustomToken = async (): Promise<never> => { throw fail('auth/operation-not-allowed'); };
-export const browserPopupRedirectResolver = {};
+export const browserPopupRedirectResolver = class {};
 export class GoogleAuthProvider { static credentialFromResult() { return {}; } setCustomParameters() {} }

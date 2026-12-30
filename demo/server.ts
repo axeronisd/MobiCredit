@@ -5,14 +5,14 @@ import { base, onLetter, put, Timestamp } from './fake.ts';
 const HOUR = 3_600_000, DAY = 24 * HOUR, dayEnd = (ms: number) => Math.ceil((ms + 6 * HOUR) / DAY) * DAY - 6 * HOUR;
 const price = { month: 990, year: 9900 }, days = { month: 31, year: 366 };
 const till = (paid: number, open = paid) => ({ paidUntil: Timestamp.fromMillis(paid), openUntil: Timestamp.fromMillis(open) });
-const setup = (): Record<string, any> => ({ open: true, trialDays: 3, graceDays: 3, ...base.settings.get('signup') });
+const setup = (): Record<string, any> => ({ open: true, trialDays: 30, graceDays: 3, ...base.settings.get('signup') });
 
 export function serve(say: (text: string) => void) {
   onLetter(say);
   const now = Date.now(), shop = (id: string, name: string, owner: string, plan: string, term: object) =>
     base.tenants.set(id, { id, name, owner, phone: '+996700000000', email: `${name}@example.com`, plan, createdAt: Timestamp.fromMillis(now - 40 * DAY), ...term });
   shop('shop-2', 'telefon-osh', 'Айбек', 'paid', till(dayEnd(now - 5 * DAY), dayEnd(now - 2 * DAY)));
-  shop('shop-3', 'novyi', 'Айгуль', 'trial', till(dayEnd(now + 2 * DAY)));
+  shop('shop-3', 'novyi', 'Айгуль', 'trial', till(dayEnd(now + 29 * DAY)));
 
   const answer: Record<string, (uid: string, body: any) => object> = {
     ways: () => ({ launched: true, open: setup().open, trialDays: setup().trialDays, pay: true, price, days, support: '', now: Date.now() }),

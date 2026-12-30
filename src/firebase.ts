@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { initializeApp, deleteApp, FirebaseOptions } from 'firebase/app';
-import { initializeAuth, connectAuthEmulator, browserLocalPersistence, inMemoryPersistence, Auth } from 'firebase/auth';
+import { initializeAuth, connectAuthEmulator, browserLocalPersistence, browserPopupRedirectResolver, inMemoryPersistence, Auth, type PopupRedirectResolver } from 'firebase/auth';
 import { getFirestore, initializeFirestore, connectFirestoreEmulator, doc, getDoc, runTransaction, type DocumentReference } from 'firebase/firestore';
 import type { ClientInstallment } from './types';
 import liveConfig from '../firebase-applet-config.json';
@@ -26,8 +26,9 @@ const withEmulator = (a: Auth) => {
 const app = initializeApp(firebaseConfig);
 // An empty field that got into a contract as `undefined` is left out instead of stopping the whole write
 export const db = initializeFirestore(app, { ignoreUndefinedProperties: true }, firebaseConfig.firestoreDatabaseId); /* CRITICAL: The app will break without this line */
-// Not getAuth(): on phones it makes every start wait for Google's popup sign-in scripts, which this app never uses.
-export const auth = withEmulator(initializeAuth(app, { persistence: browserLocalPersistence }));
+// As it is, Firebase makes every start on a phone wait for Google's scripts. Here only the way back from Google does.
+class Google extends (browserPopupRedirectResolver as unknown as new () => object) { get _shouldInitProactively() { return false; } }
+export const auth = withEmulator(initializeAuth(app, { persistence: browserLocalPersistence, popupRedirectResolver: Google as unknown as PopupRedirectResolver }));
 if (useEmulators) connectFirestoreEmulator(db, '127.0.0.1', 8080);
 
 // Creates a login without signing the current user out: the sign-up runs in a throwaway second Firebase app.
